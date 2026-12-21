@@ -1,11 +1,11 @@
 <!--
  * ============================================================================
- * 日々支出かんたん家計簿（月8万円予算連動）GitHub Pages 完全全画面PWA版
- * ============================================================================
- * バージョン: 2.5.1 PWA
+ * バージョン: 2.5.4 PWA
  * 更新日時:   2026/12/21
  * 内容:       google.script.run を fetch(GAS_KAKEIBO_API_URL) に置き換え、
- *             青いGAS帯なし＆iPhone/Androidホーム画面アイコン対応
+ *             青いGAS帯なし＆iPhone/Androidホーム画面アイコン対応、
+ *             履歴行の編集・削除ボタンを鉛筆・ゴミ箱アイコンに復元、
+ *             明細一括取り込み（PDF/CSV/画像AI解析＆一括登録）のJS処理を復元
  * ============================================================================
 -->
 <!DOCTYPE html>
@@ -357,7 +357,7 @@
         <p class="text-xs text-slate-600 leading-relaxed">
           GitHub Pages（全画面PWA）から Google Apps Script の <code class="px-1 bg-slate-100 rounded">doPost</code> へ通信し、スプレッドシート＆Googleドライブへ自動保存します。
         </p>
-        <p class="text-xs font-bold text-slate-500 pt-2">Version: 2.5.1 PWA (2026/12/21)</p>
+        <p class="text-xs font-bold text-slate-500 pt-2">Version: 2.5.3 PWA (2026/12/21)</p>
       </div>
     </section>
   </main>
@@ -374,7 +374,7 @@
 
   <script>
     // ====================================================
-    // ★ 家計簿用 GAS ウェブアプリURL（/exec で終わるURL）を貼り付け
+    // ★ 家計簿用 GAS ウェブアプリURL（/exec で終わるURL）
     // ====================================================
     const GAS_KAKEIBO_API_URL = "https://script.google.com/macros/s/AKfycby43-aZkj3ls_daiXTq4Ujmk-SfWTxTJe5QFH6iFNp7MI4YEPQwdumNe7jU9-AwtIbAkg/exec";
 
@@ -394,7 +394,7 @@
       return json.data;
     }
 
-    const APP_VERSION = '2.5.1 PWA';
+    const APP_VERSION = '2.5.4 PWA';
     const APP_UPDATED_AT = '2026/12/21';
     const CATEGORIES = [
       { id: '食費・日用品（メイン）', short: '食費・日用品', budget: 25000, defaultPay: 'PayPay', color: 'bg-blue-500' },
@@ -410,12 +410,27 @@
     const IS_API_READY = GAS_KAKEIBO_API_URL.startsWith('http');
 
     const state = {
-      currentYear: new Date().getFullYear(), currentMonth: new Date().getMonth() + 1,
-      payments: [...DEFAULT_PAYMENTS], selectedCategory: CATEGORIES[0].id, selectedPayment: CATEGORIES[0].defaultPay,
-      inputMethod: '手入力', receiptImage: null, records: [], fixedMonthlyBudget: 75941,
-      historySearchQuery: '', historyFilterCategory: 'all', pendingDeleteId: null, editingId: null,
-      editCategory: CATEGORIES[0].id, editPayment: DEFAULT_PAYMENTS[0], importSourceType: 'card',
-      importFile: null, importItems: [], debtBalances: [], cashFlowSummary: [], upcomingFixedCosts: []
+      currentYear: new Date().getFullYear(),
+      currentMonth: new Date().getMonth() + 1,
+      payments: [...DEFAULT_PAYMENTS],
+      selectedCategory: CATEGORIES[0].id,
+      selectedPayment: CATEGORIES[0].defaultPay,
+      inputMethod: '手入力',
+      receiptImage: null,
+      records: [],
+      fixedMonthlyBudget: 75941,
+      historySearchQuery: '',
+      historyFilterCategory: 'all',
+      pendingDeleteId: null,
+      editingId: null,
+      editCategory: CATEGORIES[0].id,
+      editPayment: DEFAULT_PAYMENTS[0],
+      importSourceType: 'card',
+      importFile: null,
+      importItems: [],
+      debtBalances: [],
+      cashFlowSummary: [],
+      upcomingFixedCosts: []
     };
 
     const formatYen = n => (Number(n) < 0 ? '-¥' : '¥') + Math.abs(Math.round(Number(n) || 0)).toLocaleString('ja-JP');
@@ -428,11 +443,14 @@
 
     let toastTimer = null;
     function showToast(message, type = 'info') {
-      const container = document.getElementById('toast-container'), box = document.getElementById('toast-box');
+      const container = document.getElementById('toast-container');
+      const box = document.getElementById('toast-box');
       document.getElementById('toast-message').textContent = message;
       box.className = 'flex items-center gap-3 px-4 py-3 rounded-2xl shadow-lg border text-sm font-medium ' + (type === 'success' ? 'bg-emerald-900 text-emerald-50 border-emerald-700' : (type === 'error' ? 'bg-rose-900 text-rose-50 border-rose-700' : 'bg-slate-900 text-white border-slate-700'));
-      container.classList.remove('hidden'); requestAnimationFrame(() => { container.classList.remove('toast-enter'); container.classList.add('toast-active'); });
-      clearTimeout(toastTimer); toastTimer = setTimeout(() => { container.classList.remove('toast-active'); container.classList.add('toast-enter'); setTimeout(() => container.classList.add('hidden'), 300); }, 3500);
+      container.classList.remove('hidden');
+      requestAnimationFrame(() => { container.classList.remove('toast-enter'); container.classList.add('toast-active'); });
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => { container.classList.remove('toast-active'); container.classList.add('toast-enter'); setTimeout(() => container.classList.add('hidden'), 300); }, 3500);
     }
 
     async function fetchExpensesForCurrentMonth() {
@@ -445,7 +463,9 @@
         if (Array.isArray(res.cashFlowSummary)) state.cashFlowSummary = res.cashFlowSummary;
         if (Array.isArray(res.debtBalances)) state.debtBalances = res.debtBalances;
         if (Array.isArray(res.upcomingFixedCosts)) state.upcomingFixedCosts = res.upcomingFixedCosts;
-        renderChips(); renderDebtSelector(); renderAll();
+        renderChips();
+        renderDebtSelector();
+        renderAll();
       } catch (err) {
         showToast(err.message || 'データ読込エラー', 'error');
       }
@@ -466,16 +486,21 @@
           };
           img.src = e.target.result;
         };
-        reader.onerror = reject; reader.readAsDataURL(file);
+        reader.onerror = reject;
+        reader.readAsDataURL(file);
       });
     }
 
     async function handleReceiptFile(file) {
       if (!file) return;
-      const area = document.getElementById('receipt-preview-area'), img = document.getElementById('receipt-preview-img'), scan = document.getElementById('scan-overlay');
+      const area = document.getElementById('receipt-preview-area');
+      const img = document.getElementById('receipt-preview-img');
+      const scan = document.getElementById('scan-overlay');
       const { dataUrl, base64, mimeType } = await resizeImageToBase64(file);
       state.receiptImage = { base64, mimeType, dataUrl };
-      img.src = dataUrl; area.classList.remove('hidden'); scan.classList.remove('hidden');
+      img.src = dataUrl;
+      area.classList.remove('hidden');
+      scan.classList.remove('hidden');
       try {
         const parsed = await callKakeiboApi('analyzeReceiptImage', { base64Data: base64, mimeType });
         if (parsed.amount) document.getElementById('input-amount').value = formatCommaNumber(parsed.amount);
@@ -483,13 +508,137 @@
         if (parsed.memo) document.getElementById('input-memo').value = parsed.memo;
         if (CATEGORIES.some(c => c.id === parsed.category)) state.selectedCategory = parsed.category;
         if (state.payments.includes(parsed.payment)) state.selectedPayment = parsed.payment;
-        state.inputMethod = 'レシートAI'; document.getElementById('input-method-badge').textContent = 'レシートAI読取';
+        state.inputMethod = 'レシートAI';
+        document.getElementById('input-method-badge').textContent = 'レシートAI読取';
         renderChips();
         document.getElementById('receipt-status-title').textContent = '読み取り完了！';
         document.getElementById('receipt-status-sub').textContent = `${parsed.memo || ''} / ${formatYen(parsed.amount)}`;
       } catch (e) {
         showToast(e.message || 'AI解析失敗', 'error');
-      } finally { scan.classList.add('hidden'); }
+      } finally {
+        scan.classList.add('hidden');
+      }
+    }
+
+    function readStatementFileForUpload(file) {
+      return new Promise((resolve, reject) => {
+        if (file.size > 5 * 1024 * 1024) {
+          reject(new Error('5MB以内のファイルを選択してください'));
+          return;
+        }
+        const nameLower = (file.name || '').toLowerCase();
+        if (file.type.startsWith('image/')) {
+          resizeImageToBase64(file, 1400, 0.82)
+            .then(({ base64, mimeType }) => resolve({ base64, textContent: '', mimeType, fileName: file.name }))
+            .catch(reject);
+        } else if (file.type.startsWith('text/') || nameLower.endsWith('.csv') || nameLower.endsWith('.txt')) {
+          const reader = new FileReader();
+          reader.onload = e => resolve({ base64: '', textContent: e.target.result || '', mimeType: file.type || 'text/csv', fileName: file.name });
+          reader.onerror = () => reject(new Error('ファイルの読み込みに失敗しました'));
+          reader.readAsText(file, 'UTF-8');
+        } else {
+          const reader = new FileReader();
+          reader.onload = e => {
+            const s = String(e.target.result || '');
+            resolve({ base64: s.includes(',') ? s.split(',')[1] : s, textContent: '', mimeType: file.type || 'application/pdf', fileName: file.name });
+          };
+          reader.onerror = () => reject(new Error('PDFファイルの読み込みに失敗しました'));
+          reader.readAsDataURL(file);
+        }
+      });
+    }
+
+    function normalizeImportedItems(rawItems) {
+      return (rawItems || []).map((it, idx) => {
+        const flag = it.flag || 'normal';
+        let catId = it.category;
+        if (flag === 'fixed' && !CATEGORIES.some(c => c.id === catId)) catId = '固定費支出（枠外）';
+        const validCat = CATEGORIES.some(c => c.id === catId) ? catId : CATEGORIES[0].id;
+        const validPay = state.payments.includes(it.payment) ? it.payment : state.payments[0];
+        const isRec = ((flag === 'normal' || flag === 'fixed') && !it.isDuplicate);
+        return {
+          uid: `imp-${Date.now()}-${idx}`,
+          checked: isRec,
+          isRecommended: isRec,
+          date: it.date || getTodayString(),
+          memo: it.memo || '',
+          amount: Math.round(Number(it.amount) || 0),
+          category: validCat,
+          payment: validPay,
+          flag,
+          note: it.note || '',
+          isDuplicate: Boolean(it.isDuplicate)
+        };
+      });
+    }
+
+    async function handleStatementFile(file) {
+      if (!file) return;
+      document.getElementById('statement-file-label').textContent = file.name;
+      document.getElementById('import-loading-box').classList.remove('hidden');
+      document.getElementById('import-result-card').classList.add('hidden');
+      try {
+        const fileData = await readStatementFileForUpload(file);
+        state.importFile = fileData;
+        const res = await callKakeiboApi('analyzeStatementFile', { sourceType: state.importSourceType, ...fileData });
+        state.importItems = normalizeImportedItems(res.items);
+        if (!state.importItems.length) {
+          showToast('支出明細が見つかりませんでした。', 'error');
+          return;
+        }
+        renderImportPreview();
+        document.getElementById('import-result-card').classList.remove('hidden');
+        showToast(`${state.importItems.length}件の明細を抽出しました`, 'success');
+      } catch (err) {
+        showToast((err && err.message) ? err.message : '明細の解析に失敗しました', 'error');
+      } finally {
+        document.getElementById('import-loading-box').classList.add('hidden');
+      }
+    }
+
+    function renderImportPreview() {
+      const listEl = document.getElementById('import-items-list');
+      const selected = state.importItems.filter(it => it.checked);
+      const selectedTotal = selected.reduce((sum, it) => sum + it.amount, 0);
+      document.getElementById('import-summary-text').textContent = `全${state.importItems.length}件中 ${selected.length}件選択（計 ${formatYen(selectedTotal)}）`;
+      document.getElementById('submit-batch-btn-text').textContent = selected.length > 0
+        ? `選択した ${selected.length}件（${formatYen(selectedTotal)}）を一括登録`
+        : '登録する明細を選択してください';
+      document.getElementById('submit-batch-btn').disabled = selected.length === 0;
+      listEl.innerHTML = state.importItems.map(it => {
+        const badge = it.isDuplicate
+          ? '<span class="px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 text-[10px] font-bold">重複候補</span>'
+          : (it.flag === 'fixed' ? '<span class="px-1.5 py-0.5 rounded bg-teal-100 text-teal-800 text-[10px] font-bold">固定費</span>'
+          : (it.flag === 'charge' ? '<span class="px-1.5 py-0.5 rounded bg-slate-200 text-slate-700 text-[10px] font-bold">チャージ</span>'
+          : (it.flag === 'debt' ? '<span class="px-1.5 py-0.5 rounded bg-rose-100 text-rose-700 text-[10px] font-bold">返済/借入</span>' : '')));
+        return `
+          <div class="p-3 rounded-2xl border ${it.checked ? 'border-indigo-200 bg-white' : 'border-slate-200 bg-slate-50/70 opacity-75'}">
+            <div class="flex items-start gap-2.5">
+              <input type="checkbox" data-imp-chk="${it.uid}" ${it.checked ? 'checked' : ''} class="imp-chk mt-1 w-4 h-4 rounded text-indigo-600" />
+              <div class="flex-1 min-w-0">
+                <div class="flex justify-between gap-2">
+                  <p class="text-xs font-bold text-slate-900 truncate">${escapeHtml(it.memo)}</p>
+                  <span class="text-sm font-bold text-slate-900 shrink-0">${formatYen(it.amount)}</span>
+                </div>
+                <div class="flex items-center gap-1.5 mt-1 flex-wrap">
+                  <span class="text-[11px] text-slate-500">${escapeHtml(it.date)}</span>
+                  <span class="text-[11px] text-slate-500">・${escapeHtml(it.category)}</span>
+                  ${badge}
+                </div>
+              </div>
+            </div>
+          </div>
+        `;
+      }).join('');
+      listEl.querySelectorAll('.imp-chk').forEach(chk => {
+        chk.addEventListener('change', () => {
+          const item = state.importItems.find(x => x.uid === chk.dataset.impChk);
+          if (item) {
+            item.checked = chk.checked;
+            renderImportPreview();
+          }
+        });
+      });
     }
 
     function renderChips() {
@@ -497,6 +646,34 @@
       document.getElementById('payment-chips').innerHTML = state.payments.map(pay => `<button type="button" data-pay="${escapeHtml(pay)}" class="pay-chip px-3 py-1.5 rounded-xl border text-xs font-semibold ${state.selectedPayment === pay ? 'bg-slate-900 text-white border-slate-900' : 'bg-white text-slate-600 border-slate-200'}">${escapeHtml(pay)}</button>`).join('');
       document.querySelectorAll('.cat-chip').forEach(b => b.addEventListener('click', () => { state.selectedCategory = b.dataset.cat; const f = CATEGORIES.find(c => c.id === state.selectedCategory); if (f) state.selectedPayment = f.defaultPay; renderChips(); }));
       document.querySelectorAll('.pay-chip').forEach(b => b.addEventListener('click', () => { state.selectedPayment = b.dataset.pay; renderChips(); }));
+    }
+
+    function openEditModal(id) {
+      const target = state.records.find(r => String(r.id) === String(id));
+      if (!target) return;
+      state.editingId = target.id;
+      state.editCategory = CATEGORIES.some(c => c.id === target.category) ? target.category : CATEGORIES[0].id;
+      state.editPayment = target.payment || state.payments[0];
+      document.getElementById('edit-amount').value = formatCommaNumber(target.amount);
+      document.getElementById('edit-date').value = String(target.date || getTodayString()).slice(0, 10);
+      document.getElementById('edit-memo').value = target.memo || '';
+      renderEditChips();
+      document.getElementById('edit-modal').classList.replace('hidden', 'flex');
+    }
+
+    function closeEditModal() {
+      state.editingId = null;
+      document.getElementById('edit-modal').classList.replace('flex', 'hidden');
+    }
+
+    function renderEditChips() {
+      const catWrap = document.getElementById('edit-category-chips');
+      catWrap.innerHTML = CATEGORIES.map(cat => `<button type="button" data-edit-cat="${cat.id}" class="edit-cat-chip text-left px-2.5 py-2 rounded-xl border text-xs font-semibold flex items-center gap-1.5 ${state.editCategory === cat.id ? (cat.isFixed ? 'bg-teal-600 text-white border-teal-600' : 'bg-indigo-600 text-white border-indigo-600') : 'bg-slate-50 text-slate-700 border-slate-200'}"><span class="w-2 h-2 rounded-full shrink-0 ${state.editCategory === cat.id ? 'bg-white' : cat.color}"></span><span class="truncate">${cat.short}</span></button>`).join('');
+      const payWrap = document.getElementById('edit-payment-chips');
+      const payList = state.payments.includes(state.editPayment) ? state.payments : [state.editPayment, ...state.payments];
+      payWrap.innerHTML = payList.map(pay => `<button type="button" data-edit-pay="${escapeHtml(pay)}" class="edit-pay-chip px-2.5 py-1.5 rounded-xl border text-xs font-semibold ${state.editPayment === pay ? 'bg-slate-900 text-white border-slate-900' : 'bg-white text-slate-600 border-slate-200'}">${escapeHtml(pay)}</button>`).join('');
+      catWrap.querySelectorAll('.edit-cat-chip').forEach(b => b.addEventListener('click', () => { state.editCategory = b.dataset.editCat; renderEditChips(); }));
+      payWrap.querySelectorAll('.edit-pay-chip').forEach(b => b.addEventListener('click', () => { state.editPayment = b.dataset.editPay; renderEditChips(); }));
     }
 
     function renderAll() {
@@ -507,18 +684,21 @@
         document.getElementById('upcoming-fixed-list').innerHTML = state.upcomingFixedCosts.map(it => `<div class="flex justify-between text-xs bg-white/80 rounded-xl px-3 py-2"><span>${it.daysLeft === 0 ? '本日' : 'あと' + it.daysLeft + '日'} ${escapeHtml(it.name)}</span><strong>${formatYen(it.amount)}</strong></div>`).join('');
       } else alertBox.classList.add('hidden');
 
-      const totals = {}; CATEGORIES.forEach(c => totals[c.id] = 0);
+      const totals = {};
+      CATEGORIES.forEach(c => totals[c.id] = 0);
       state.records.forEach(r => totals[r.category] = (totals[r.category] || 0) + (Number(r.amount) || 0));
       const budgetTotal = CATEGORIES.filter(c => !c.isExtra).reduce((s, c) => s + c.budget, 0);
       const spent = CATEGORIES.filter(c => !c.isExtra).reduce((s, c) => s + (totals[c.id] || 0), 0);
-      const rem = budgetTotal - spent, pct = budgetTotal ? Math.min(100, Math.round(spent / budgetTotal * 100)) : 0;
+      const rem = budgetTotal - spent;
+      const pct = budgetTotal ? Math.min(100, Math.round(spent / budgetTotal * 100)) : 0;
       document.getElementById('hero-remaining').textContent = formatYen(rem);
       document.getElementById('hero-spent').textContent = formatYen(spent);
       document.getElementById('hero-budget').textContent = formatYen(budgetTotal);
       document.getElementById('hero-progress').style.width = pct + '%';
       document.getElementById('budget-summary-ratio').textContent = pct + '% 消化';
       document.getElementById('category-budget-list').innerHTML = CATEGORIES.filter(c => !c.isExtra).map(cat => {
-        const s = totals[cat.id] || 0, p = Math.min(100, Math.round(s / cat.budget * 100));
+        const s = totals[cat.id] || 0;
+        const p = Math.min(100, Math.round(s / cat.budget * 100));
         return `<div><div class="flex justify-between text-xs mb-1"><span>${cat.short}</span><strong>${formatYen(s)} / ${formatYen(cat.budget)}</strong></div><div class="w-full h-2 bg-slate-100 rounded-full overflow-hidden"><div class="h-full ${cat.color}" style="width:${p}%"></div></div></div>`;
       }).join('');
 
@@ -532,12 +712,14 @@
 
       const normalRecs = state.records.filter(r => !isBorrowRecord(r));
       document.getElementById('history-count').textContent = normalRecs.length + '件';
-      document.getElementById('history-list').innerHTML = normalRecs.map(r => `<div class="py-3 flex justify-between items-center"><div><p class="text-sm font-bold">${escapeHtml(r.memo || r.category)}</p><p class="text-[11px] text-slate-500">${escapeHtml(r.date)}</p></div><div class="flex items-center gap-2"><strong class="text-sm">${formatYen(r.amount)}</strong><button type="button" data-del="${r.id}" class="del-btn text-xs text-rose-500">削除</button></div></div>`).join('') || '<p class="py-6 text-center text-xs text-slate-400">履歴なし</p>';
+      document.getElementById('history-list').innerHTML = normalRecs.map(r => `<div class="py-3 flex justify-between items-center gap-2"><div class="min-w-0"><p class="text-sm font-bold truncate">${escapeHtml(r.memo || r.category)}</p><p class="text-[11px] text-slate-500">${escapeHtml(r.date)}</p></div><div class="flex items-center gap-1.5 shrink-0"><strong class="text-sm mr-1">${formatYen(r.amount)}</strong><button type="button" data-edit="${r.id}" class="edit-btn p-1.5 rounded-lg text-slate-400 hover:text-indigo-600 hover:bg-indigo-50 transition" aria-label="編集"><svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"/></svg></button><button type="button" data-del="${r.id}" class="del-btn p-1.5 rounded-lg text-slate-300 hover:text-rose-600 hover:bg-rose-50 transition" aria-label="削除"><svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/></svg></button></div></div>`).join('') || '<p class="py-6 text-center text-xs text-slate-400">履歴なし</p>';
+      document.querySelectorAll('.edit-btn').forEach(b => b.addEventListener('click', () => openEditModal(b.dataset.edit)));
       document.querySelectorAll('.del-btn').forEach(b => b.addEventListener('click', () => { state.pendingDeleteId = b.dataset.del; document.getElementById('confirm-modal').classList.replace('hidden', 'flex'); }));
 
       const borrowRecs = state.records.filter(isBorrowRecord);
       document.getElementById('borrow-history-count').textContent = borrowRecs.length + '件';
-      document.getElementById('borrow-history-list').innerHTML = borrowRecs.map(r => `<div class="py-3 flex justify-between items-center"><div><p class="text-sm font-bold">${escapeHtml(r.memo)}</p><p class="text-[11px] text-slate-500">${escapeHtml(r.date)}</p></div><strong class="text-sm text-amber-800">${formatYen(r.amount)}</strong></div>`).join('') || '<p class="py-6 text-center text-xs text-slate-400">借り入れ履歴なし</p>';
+      document.getElementById('borrow-history-list').innerHTML = borrowRecs.map(r => `<div class="py-3 flex justify-between items-center gap-2"><div class="min-w-0"><p class="text-sm font-bold truncate">${escapeHtml(r.memo)}</p><p class="text-[11px] text-slate-500">${escapeHtml(r.date)}</p></div><div class="flex items-center gap-1.5 shrink-0"><strong class="text-sm text-amber-800 mr-1">${formatYen(r.amount)}</strong><button type="button" data-edit="${r.id}" class="edit-borrow-btn p-1.5 rounded-lg text-slate-400 hover:text-indigo-600 hover:bg-indigo-50 transition" aria-label="編集"><svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"/></svg></button></div></div>`).join('') || '<p class="py-6 text-center text-xs text-slate-400">借り入れ履歴なし</p>';
+      document.querySelectorAll('.edit-borrow-btn').forEach(b => b.addEventListener('click', () => openEditModal(b.dataset.edit)));
 
       document.getElementById('cashflow-summary-list').innerHTML = (state.cashFlowSummary || []).map(row => `<div class="py-3 flex justify-between items-center"><div class="min-w-0 pr-2"><p class="text-xs font-bold">${escapeHtml(row.ym)}</p><p class="text-[11px] text-slate-500 truncate">${escapeHtml(row.event)}</p></div><strong class="text-sm shrink-0">${formatYen(row.balance)}</strong></div>`).join('');
     }
@@ -551,7 +733,12 @@
 
     function switchTab(tab) {
       ['input', 'import', 'history', 'plan', 'setup'].forEach(n => document.getElementById('tab-' + n).classList.toggle('hidden', n !== tab));
-      document.querySelectorAll('.nav-btn').forEach(b => { const act = b.dataset.tab === tab; b.classList.toggle('text-indigo-600', act); b.classList.toggle('font-bold', act); b.classList.toggle('text-slate-400', !act); });
+      document.querySelectorAll('.nav-btn').forEach(b => {
+        const act = b.dataset.tab === tab;
+        b.classList.toggle('text-indigo-600', act);
+        b.classList.toggle('font-bold', act);
+        b.classList.toggle('text-slate-400', !act);
+      });
     }
 
     document.addEventListener('DOMContentLoaded', () => {
@@ -559,9 +746,13 @@
       document.getElementById('input-date').value = getTodayString();
       if (IS_API_READY) {
         const eb = document.getElementById('env-badge');
-        eb.textContent = 'PWA＆GAS連動中'; eb.className = 'inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-semibold bg-emerald-100 text-emerald-800';
+        eb.textContent = 'PWA＆GAS連動中';
+        eb.className = 'inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-semibold bg-emerald-100 text-emerald-800';
         fetchExpensesForCurrentMonth();
-      } else { renderChips(); renderAll(); }
+      } else {
+        renderChips();
+        renderAll();
+      }
 
       document.querySelectorAll('.nav-btn').forEach(b => b.addEventListener('click', () => switchTab(b.dataset.tab)));
       document.getElementById('prev-month-btn').addEventListener('click', () => { state.currentMonth--; if (state.currentMonth < 1) { state.currentMonth = 12; state.currentYear--; } fetchExpensesForCurrentMonth(); });
@@ -575,22 +766,52 @@
 
       document.getElementById('expense-form').addEventListener('submit', async e => {
         e.preventDefault();
-        const amount = parseNumericInput(document.getElementById('input-amount').value), date = document.getElementById('input-date').value, memo = document.getElementById('input-memo').value.trim();
+        const amount = parseNumericInput(document.getElementById('input-amount').value);
+        const date = document.getElementById('input-date').value;
+        const memo = document.getElementById('input-memo').value.trim();
         if (!amount || amount <= 0) { showToast('1円以上の金額を入力してください', 'error'); return; }
         const rec = { date, category: state.selectedCategory, payment: state.selectedPayment, amount, memo, method: state.inputMethod };
         if (state.receiptImage) { rec.imageBase64 = state.receiptImage.base64; rec.imageMimeType = state.receiptImage.mimeType; }
         await callKakeiboApi('addExpense', rec);
-        state.receiptImage = null; document.getElementById('receipt-preview-area').classList.add('hidden');
-        document.getElementById('input-amount').value = ''; document.getElementById('input-memo').value = '';
-        await fetchExpensesForCurrentMonth(); showToast(`${formatYen(amount)} を記録しました`, 'success');
+        state.receiptImage = null;
+        document.getElementById('receipt-preview-area').classList.add('hidden');
+        document.getElementById('input-amount').value = '';
+        document.getElementById('input-memo').value = '';
+        await fetchExpensesForCurrentMonth();
+        showToast(`${formatYen(amount)} を記録しました`, 'success');
       });
 
       document.getElementById('confirm-cancel-btn').addEventListener('click', () => { state.pendingDeleteId = null; document.getElementById('confirm-modal').classList.replace('flex', 'hidden'); });
       document.getElementById('confirm-ok-btn').addEventListener('click', async () => {
         if (!state.pendingDeleteId) return;
         await callKakeiboApi('deleteExpense', { id: state.pendingDeleteId, yearMonth: getYearMonthKey(state.currentYear, state.currentMonth) });
-        state.pendingDeleteId = null; document.getElementById('confirm-modal').classList.replace('flex', 'hidden');
-        await fetchExpensesForCurrentMonth(); showToast('削除しました', 'info');
+        state.pendingDeleteId = null;
+        document.getElementById('confirm-modal').classList.replace('flex', 'hidden');
+        await fetchExpensesForCurrentMonth();
+        showToast('削除しました', 'info');
+      });
+
+      document.getElementById('edit-close-btn').addEventListener('click', closeEditModal);
+      document.getElementById('edit-cancel-btn').addEventListener('click', closeEditModal);
+      document.getElementById('edit-form').addEventListener('submit', async e => {
+        e.preventDefault();
+        if (!state.editingId) return;
+        const amount = parseNumericInput(document.getElementById('edit-amount').value);
+        const date = document.getElementById('edit-date').value;
+        const memo = document.getElementById('edit-memo').value.trim();
+        if (!amount || amount <= 0) { showToast('1円以上の金額を入力してください', 'error'); return; }
+        const saveBtn = document.getElementById('edit-save-btn');
+        saveBtn.disabled = true;
+        try {
+          await callKakeiboApi('updateExpense', { id: state.editingId, date, category: state.editCategory, payment: state.editPayment, amount, memo });
+          closeEditModal();
+          await fetchExpensesForCurrentMonth();
+          showToast('支出内容を修正しました', 'success');
+        } catch (err) {
+          showToast(err.message || '修正に失敗しました', 'error');
+        } finally {
+          saveBtn.disabled = false;
+        }
       });
 
       document.getElementById('update-debt-btn').addEventListener('click', async () => {
@@ -602,7 +823,48 @@
         const res = await callKakeiboApi('updateDebtBalanceFromApp', { id, newBalance, deltaBorrow, note });
         if (res.debtBalances) state.debtBalances = res.debtBalances;
         if (res.cashFlowSummary) state.cashFlowSummary = res.cashFlowSummary;
-        renderDebtSelector(); renderCashFlowPlan?.(); renderAll(); showToast('残高を反映しました', 'success');
+        renderDebtSelector();
+        renderAll();
+        showToast('残高を反映しました', 'success');
+      });
+
+      document.querySelectorAll('.import-src-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          state.importSourceType = btn.dataset.source;
+          document.querySelectorAll('.import-src-btn').forEach(b => {
+            const act = b.dataset.source === state.importSourceType;
+            b.className = act
+              ? 'import-src-btn px-2.5 py-2.5 rounded-xl border text-xs font-bold bg-indigo-600 text-white border-indigo-600'
+              : 'import-src-btn px-2.5 py-2.5 rounded-xl border text-xs font-semibold bg-slate-50 text-slate-700 border-slate-200';
+          });
+        });
+      });
+      document.getElementById('open-statement-file-btn').addEventListener('click', () => document.getElementById('statement-file-input').click());
+      document.getElementById('statement-file-input').addEventListener('change', e => {
+        handleStatementFile(e.target.files[0]);
+        e.target.value = '';
+      });
+      document.getElementById('submit-batch-btn').addEventListener('click', async () => {
+        const selected = state.importItems.filter(it => it.checked);
+        if (!selected.length) return;
+        const saveToDrive = document.getElementById('import-save-drive-chk').checked;
+        const btn = document.getElementById('submit-batch-btn');
+        btn.disabled = true;
+        try {
+          const fileMeta = state.importFile ? { ...state.importFile, saveToDrive } : null;
+          const res = await callKakeiboApi('addExpensesBatch', { items: selected, fileMeta });
+          await fetchExpensesForCurrentMonth();
+          state.importItems = [];
+          state.importFile = null;
+          document.getElementById('import-result-card').classList.add('hidden');
+          document.getElementById('statement-file-label').textContent = 'タップしてファイルを選択';
+          showToast(`${res.count || selected.length}件を一括登録しました`, 'success');
+          switchTab('history');
+        } catch (err) {
+          showToast(err.message || '一括登録に失敗しました', 'error');
+        } finally {
+          btn.disabled = false;
+        }
       });
     });
   </script>
