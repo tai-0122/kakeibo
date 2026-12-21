@@ -1,11 +1,14 @@
 <!--
  * ============================================================================
- * バージョン: 2.5.4 PWA
+ * 日々支出かんたん家計簿（月8万円予算連動）GitHub Pages 完全全画面PWA版
+ * ============================================================================
+ * バージョン: 2.5.5 PWA
  * 更新日時:   2026/12/21
  * 内容:       google.script.run を fetch(GAS_KAKEIBO_API_URL) に置き換え、
  *             青いGAS帯なし＆iPhone/Androidホーム画面アイコン対応、
  *             履歴行の編集・削除ボタンを鉛筆・ゴミ箱アイコンに復元、
- *             明細一括取り込み（PDF/CSV/画像AI解析＆一括登録）のJS処理を復元
+ *             明細一括取り込み（PDF/CSV/画像AI解析＆一括登録）のJS処理を復元、
+ *             情報（GAS導入）タブのCode.gs表示エリア＆コピーボタンを復元
  * ============================================================================
 -->
 <!DOCTYPE html>
@@ -350,14 +353,45 @@
       </div>
     </section>
 
-    <!-- タブ5: 情報 -->
+    <!-- タブ5: 情報（GAS導入・コピー） -->
     <section id="tab-setup" class="hidden space-y-4">
-      <div class="bg-white rounded-3xl p-5 shadow-xs border border-slate-200/80 space-y-3">
-        <h2 class="text-base font-bold text-slate-900">PWA連携設定</h2>
-        <p class="text-xs text-slate-600 leading-relaxed">
-          GitHub Pages（全画面PWA）から Google Apps Script の <code class="px-1 bg-slate-100 rounded">doPost</code> へ通信し、スプレッドシート＆Googleドライブへ自動保存します。
-        </p>
-        <p class="text-xs font-bold text-slate-500 pt-2">Version: 2.5.3 PWA (2026/12/21)</p>
+      <div class="bg-white rounded-3xl p-5 shadow-xs border border-slate-200/80 space-y-4">
+        <div>
+          <h2 class="text-base font-bold text-slate-900">PWA連携・GAS導入手順</h2>
+          <p class="text-xs text-slate-600 leading-relaxed mt-1">
+            GitHub Pages（全画面PWA）から Google Apps Script の <code class="px-1 bg-slate-100 rounded">doPost</code> へ通信し、スプレッドシート＆Googleドライブへ自動保存します。
+          </p>
+        </div>
+        <div class="p-3.5 rounded-2xl bg-indigo-50/70 border border-indigo-100 space-y-1.5">
+          <p class="text-xs font-bold text-indigo-900">💡 決済手段のマスター管理について</p>
+          <p class="text-[11px] text-indigo-800/90 leading-relaxed">
+            スプレッドシートの<strong>「決済手段マスタ」</strong>シートに新しい決済手段を追加したり、表示順・有効チェックを変更したりすると、Webアプリの選択肢やAI自動判定にも自動で反映されます。
+          </p>
+        </div>
+        <ol class="space-y-2.5 text-xs text-slate-700 leading-relaxed">
+          <li class="flex gap-2.5">
+            <span class="w-5 h-5 rounded-full bg-indigo-600 text-white font-bold flex items-center justify-center shrink-0 text-[11px]">1</span>
+            <span>スプレッドシートの<strong>「拡張機能」→「Apps Script」</strong>を開きます。</span>
+          </li>
+          <li class="flex gap-2.5">
+            <span class="w-5 h-5 rounded-full bg-indigo-600 text-white font-bold flex items-center justify-center shrink-0 text-[11px]">2</span>
+            <span><code class="px-1.5 py-0.5 bg-slate-100 rounded font-mono">コード.gs</code> を最新コードへ差し替えて保存します。</span>
+          </li>
+          <li class="flex gap-2.5">
+            <span class="w-5 h-5 rounded-full bg-indigo-600 text-white font-bold flex items-center justify-center shrink-0 text-[11px]">3</span>
+            <span>右上の<strong>「デプロイ」→「デプロイを管理」→「新バージョン」</strong>で公開します。</span>
+          </li>
+        </ol>
+        <div class="pt-2 space-y-2">
+          <div class="flex items-center justify-between">
+            <span class="text-xs font-bold text-slate-800">コード.gs（コピー用）</span>
+            <button id="copy-gas-btn" type="button" class="px-3 py-1.5 rounded-xl bg-indigo-600 text-white text-xs font-bold hover:bg-indigo-700 active:scale-95 transition flex items-center gap-1.5 shadow-xs">
+              Code.gs をコピー
+            </button>
+          </div>
+          <pre id="gas-code-display" class="p-3.5 rounded-2xl bg-slate-900 text-slate-100 text-[11px] font-mono overflow-x-auto max-h-80 leading-relaxed select-all"></pre>
+        </div>
+        <p class="text-xs font-bold text-slate-500 pt-1">Version: 2.5.5 PWA (2026/12/21)</p>
       </div>
     </section>
   </main>
@@ -394,8 +428,9 @@
       return json.data;
     }
 
-    const APP_VERSION = '2.5.4 PWA';
+    const APP_VERSION = '2.5.5 PWA';
     const APP_UPDATED_AT = '2026/12/21';
+    const GAS_SERVER_CODE = '// 右側の「Code.gs（コード.gs）」タブのコードをコピーしてApps Scriptへ貼り付けてください。';
     const CATEGORIES = [
       { id: '食費・日用品（メイン）', short: '食費・日用品', budget: 25000, defaultPay: 'PayPay', color: 'bg-blue-500' },
       { id: 'コンビニ・軽食等', short: 'コンビニ・軽食', budget: 15000, defaultPay: 'nanaco', color: 'bg-emerald-500' },
@@ -744,6 +779,22 @@
     document.addEventListener('DOMContentLoaded', () => {
       document.getElementById('app-version').textContent = `v${APP_VERSION} (${APP_UPDATED_AT})`;
       document.getElementById('input-date').value = getTodayString();
+      const gasDisplay = document.getElementById('gas-code-display');
+      if (gasDisplay) gasDisplay.textContent = GAS_SERVER_CODE;
+      const copyGasBtn = document.getElementById('copy-gas-btn');
+      if (copyGasBtn) {
+        copyGasBtn.addEventListener('click', () => {
+          const text = gasDisplay ? gasDisplay.textContent : '';
+          const ta = document.createElement('textarea');
+          ta.value = text;
+          document.body.appendChild(ta);
+          ta.select();
+          document.execCommand('copy');
+          document.body.removeChild(ta);
+          showToast('Code.gs をコピーしました', 'success');
+        });
+      }
+
       if (IS_API_READY) {
         const eb = document.getElementById('env-badge');
         eb.textContent = 'PWA＆GAS連動中';
