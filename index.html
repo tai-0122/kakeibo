@@ -1,0 +1,610 @@
+<!--
+ * ============================================================================
+ * 日々支出かんたん家計簿（月8万円予算連動）GitHub Pages 完全全画面PWA版
+ * ============================================================================
+ * バージョン: 2.5.1 PWA
+ * 更新日時:   2026/12/21
+ * 内容:       google.script.run を fetch(GAS_KAKEIBO_API_URL) に置き換え、
+ *             青いGAS帯なし＆iPhone/Androidホーム画面アイコン対応
+ * ============================================================================
+-->
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <title>変動費家計簿（月8万円予算連動）</title>
+
+  <!-- ★ iPhoneホーム画面アイコン＆完全全画面設定 -->
+  <link rel="apple-touch-icon" sizes="180x180" href="./icon.png">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="変動費家計簿">
+
+  <!-- ★ Androidホーム画面アイコン設定 -->
+  <link rel="manifest" href="./launcher_manifest.json">
+  <meta name="theme-color" content="#4f46e5">
+
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <style>
+    * {
+      font-family: 'Noto Sans JP', -apple-system, BlinkMacSystemFont, sans-serif;
+      -webkit-tap-highlight-color: transparent;
+    }
+    body {
+      background-color: #f4f6f9;
+      color: #1e293b;
+      padding-bottom: max(96px, calc(76px + env(safe-area-inset-bottom)));
+    }
+    .safe-top { padding-top: max(12px, env(safe-area-inset-top)); }
+    .pb-safe { padding-bottom: env(safe-area-inset-bottom); }
+    @keyframes scanLine {
+      0% { transform: translateY(0); opacity: 0.2; }
+      50% { opacity: 1; }
+      100% { transform: translateY(110px); opacity: 0.2; }
+    }
+    .scan-bar { animation: scanLine 1.4s ease-in-out infinite; }
+    .no-scrollbar::-webkit-scrollbar { display: none; }
+    .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+    .toast-enter { transform: translateY(-16px); opacity: 0; }
+    .toast-active { transform: translateY(0); opacity: 1; }
+  </style>
+</head>
+<body class="antialiased selection:bg-indigo-100 selection:text-indigo-900">
+
+  <!-- トースト通知エリア -->
+  <div id="toast-container" class="fixed top-4 left-1/2 -translate-x-1/2 z-50 w-[92%] max-w-md pointer-events-none transition-all duration-300 toast-enter hidden">
+    <div id="toast-box" class="flex items-center gap-3 px-4 py-3 rounded-2xl shadow-lg border text-sm font-medium bg-slate-900 text-white border-slate-700">
+      <span id="toast-icon" class="shrink-0"></span>
+      <span id="toast-message" class="leading-snug break-words"></span>
+    </div>
+  </div>
+
+  <!-- 削除確認カスタムモーダル -->
+  <div id="confirm-modal" class="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs hidden items-center justify-center p-4">
+    <div class="bg-white rounded-3xl shadow-2xl max-w-sm w-full p-6 space-y-4">
+      <div class="flex items-center gap-3">
+        <div class="w-10 h-10 rounded-full bg-rose-100 text-rose-600 flex items-center justify-center shrink-0">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/>
+          </svg>
+        </div>
+        <div>
+          <h3 class="text-base font-bold text-slate-900">この支出を削除しますか？</h3>
+          <p id="confirm-modal-desc" class="text-xs text-slate-500 mt-0.5"></p>
+        </div>
+      </div>
+      <div class="flex gap-2.5 pt-2">
+        <button id="confirm-cancel-btn" type="button" class="flex-1 py-2.5 px-4 rounded-xl border border-slate-200 text-slate-700 text-sm font-semibold hover:bg-slate-50 active:scale-[0.98] transition">キャンセル</button>
+        <button id="confirm-ok-btn" type="button" class="flex-1 py-2.5 px-4 rounded-xl bg-rose-600 text-white text-sm font-semibold hover:bg-rose-700 active:scale-[0.98] transition shadow-sm">削除する</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 支出編集モーダル -->
+  <div id="edit-modal" class="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs hidden items-end sm:items-center justify-center p-0 sm:p-4">
+    <div class="bg-white rounded-t-3xl sm:rounded-3xl shadow-2xl max-w-lg w-full max-h-[90vh] overflow-y-auto p-5 space-y-4">
+      <div class="flex items-center justify-between border-b border-slate-100 pb-3">
+        <h3 class="text-base font-bold text-slate-900">支出の修正</h3>
+        <button id="edit-close-btn" type="button" class="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition" aria-label="閉じる">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg>
+        </button>
+      </div>
+      <form id="edit-form" class="space-y-4">
+        <div>
+          <label for="edit-amount" class="block text-xs font-semibold text-slate-600 mb-1">金額（円）<span class="text-rose-500 ml-0.5">*</span></label>
+          <div class="relative">
+            <span class="absolute left-4 top-1/2 -translate-y-1/2 text-lg font-bold text-slate-400">¥</span>
+            <input id="edit-amount" type="text" inputmode="numeric" required class="w-full pl-9 pr-4 py-2.5 text-xl font-bold text-slate-900 bg-slate-50 border border-slate-200 rounded-2xl focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:bg-white transition" />
+          </div>
+        </div>
+        <div>
+          <label class="block text-xs font-semibold text-slate-600 mb-1.5">費目（種別）</label>
+          <div id="edit-category-chips" class="grid grid-cols-2 gap-1.5"></div>
+        </div>
+        <div>
+          <label class="block text-xs font-semibold text-slate-600 mb-1.5">決済手段</label>
+          <div id="edit-payment-chips" class="flex flex-wrap gap-1.5"></div>
+        </div>
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label for="edit-date" class="block text-xs font-semibold text-slate-600 mb-1">利用日</label>
+            <input id="edit-date" type="date" required class="w-full px-3.5 py-2 text-sm font-medium text-slate-800 bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:bg-white transition" />
+          </div>
+          <div>
+            <label for="edit-memo" class="block text-xs font-semibold text-slate-600 mb-1">店舗名・メモ</label>
+            <input id="edit-memo" type="text" placeholder="店舗名・メモ" class="w-full px-3.5 py-2 text-sm font-medium text-slate-800 bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:bg-white transition" />
+          </div>
+        </div>
+        <div class="flex gap-2.5 pt-2">
+          <button id="edit-cancel-btn" type="button" class="flex-1 py-3 px-4 rounded-2xl border border-slate-200 text-slate-700 text-sm font-semibold hover:bg-slate-50 active:scale-[0.98] transition">キャンセル</button>
+          <button id="edit-save-btn" type="submit" class="flex-1 py-3 px-4 rounded-2xl bg-indigo-600 text-white text-sm font-bold hover:bg-indigo-700 active:scale-[0.98] transition shadow-sm disabled:opacity-50">変更を保存する</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- ヘッダー -->
+  <header class="sticky top-0 z-30 bg-white/95 backdrop-blur-md border-b border-slate-200/80 safe-top">
+    <div class="max-w-lg mx-auto px-4 py-3 flex items-center justify-between">
+      <div class="flex items-center gap-2.5">
+        <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-indigo-600 to-blue-500 text-white flex items-center justify-center shadow-sm">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M9 7h6m0 10v-3m-3 3h.01M9 17h.01M9 14h.01M12 14h.01M15 11h.01M12 11h.01M9 11h.01M7 21h10a2 2 0 002-2V5a2 2 0 00-2-2H7a2 2 0 00-2 2v14a2 2 0 002 2z"/>
+          </svg>
+        </div>
+        <div>
+          <h1 class="text-base font-bold text-slate-900 leading-tight">変動費家計簿</h1>
+          <div class="flex items-center gap-1.5 mt-0.5">
+            <span id="env-badge" class="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-semibold bg-amber-100 text-amber-800">プレビューモード</span>
+            <span id="app-version" class="text-[10px] font-semibold text-slate-500 tracking-wide"></span>
+          </div>
+        </div>
+      </div>
+
+      <div class="flex items-center bg-slate-100 rounded-xl p-1">
+        <button id="prev-month-btn" type="button" class="p-1.5 text-slate-600 hover:text-slate-900 rounded-lg active:bg-white transition" aria-label="前月">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M15 19l-7-7 7-7"/></svg>
+        </button>
+        <span id="current-month-label" class="px-2 text-xs font-bold text-slate-800 min-w-[78px] text-center">2026年12月</span>
+        <button id="next-month-btn" type="button" class="p-1.5 text-slate-600 hover:text-slate-900 rounded-lg active:bg-white transition" aria-label="翌月">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7"/></svg>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main class="max-w-lg mx-auto px-4 pt-4 space-y-4">
+    <!-- タブ1: 入力 -->
+    <section id="tab-input" class="space-y-4">
+      <div id="upcoming-fixed-alert" class="hidden bg-amber-50 border border-amber-300 rounded-2xl p-4 shadow-xs space-y-2">
+        <div class="flex items-center gap-2 text-amber-800">
+          <span class="text-xs font-bold">⚠️ まもなく引き落とし（3日以内）</span>
+        </div>
+        <div id="upcoming-fixed-list" class="space-y-1.5"></div>
+      </div>
+
+      <div class="bg-gradient-to-br from-slate-900 via-slate-800 to-indigo-950 rounded-3xl p-5 text-white shadow-lg">
+        <div class="flex items-start justify-between">
+          <div>
+            <p class="text-xs text-slate-300 font-medium">今月の残り予算（月8万円枠）</p>
+            <p id="hero-remaining" class="text-3xl font-bold tracking-tight mt-1">¥80,000</p>
+          </div>
+          <div class="text-right">
+            <span class="inline-block px-2.5 py-1 rounded-full text-[11px] font-semibold bg-emerald-500/20 text-emerald-300 border border-emerald-400/30">順調</span>
+            <p id="hero-daily-guide" class="text-[11px] text-slate-300 mt-1.5">1日あたり目安 ¥2,857</p>
+          </div>
+        </div>
+        <div class="mt-4">
+          <div class="flex justify-between text-[11px] text-slate-300 mb-1.5">
+            <span>支出済：<strong id="hero-spent" class="text-white">¥0</strong></span>
+            <span>予算：<strong id="hero-budget" class="text-white">¥80,000</strong></span>
+          </div>
+          <div class="w-full h-2.5 bg-white/15 rounded-full overflow-hidden">
+            <div id="hero-progress" class="h-full bg-gradient-to-r from-emerald-400 to-teal-300 rounded-full transition-all duration-500" style="width: 0%"></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="bg-white rounded-3xl p-4 shadow-xs border border-slate-200/80">
+        <div class="flex items-center justify-between mb-3">
+          <h2 class="text-sm font-bold text-slate-800">レシート自動読み取り＆保存</h2>
+          <span class="text-[11px] text-emerald-600 font-semibold">Drive自動保存</span>
+        </div>
+        <input id="receipt-file-input" type="file" accept="image/*" capture="environment" class="hidden" />
+        <input id="receipt-gallery-input" type="file" accept="image/*" class="hidden" />
+        <div class="grid grid-cols-2 gap-2.5">
+          <button id="open-camera-btn" type="button" class="flex items-center justify-center gap-2 py-3 px-3 rounded-2xl bg-indigo-600 text-white text-sm font-semibold shadow-sm hover:bg-indigo-700 active:scale-[0.98] transition">カメラで撮影</button>
+          <button id="open-gallery-btn" type="button" class="flex items-center justify-center gap-2 py-3 px-3 rounded-2xl bg-slate-100 text-slate-700 text-sm font-semibold hover:bg-slate-200 active:scale-[0.98] transition">写真から選択</button>
+        </div>
+        <div id="receipt-preview-area" class="hidden mt-3 rounded-2xl border border-indigo-100 bg-indigo-50/50 p-3 relative overflow-hidden">
+          <div class="flex items-start gap-3">
+            <div class="relative w-16 h-20 rounded-xl overflow-hidden bg-slate-200 shrink-0 border border-slate-300">
+              <img id="receipt-preview-img" src="" alt="レシートプレビュー" class="w-full h-full object-cover" />
+              <div id="scan-overlay" class="hidden absolute inset-0 bg-indigo-900/30"><div class="scan-bar w-full h-1 bg-cyan-300"></div></div>
+            </div>
+            <div class="flex-1 min-w-0">
+              <p id="receipt-status-title" class="text-xs font-bold text-indigo-900">AIがレシートを解析中...</p>
+              <p id="receipt-status-sub" class="text-[11px] text-indigo-700/80 mt-0.5 break-words"></p>
+            </div>
+            <button id="clear-receipt-btn" type="button" class="p-1.5 rounded-lg text-slate-400 hover:text-slate-600 shrink-0" aria-label="画像をクリア">✕</button>
+          </div>
+        </div>
+      </div>
+
+      <form id="expense-form" class="bg-white rounded-3xl p-5 shadow-xs border border-slate-200/80 space-y-4">
+        <div class="flex items-center justify-between">
+          <h2 class="text-sm font-bold text-slate-800">支出の入力・確認</h2>
+          <span id="input-method-badge" class="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-slate-100 text-slate-600">手入力</span>
+        </div>
+        <div>
+          <label for="input-amount" class="block text-xs font-semibold text-slate-600 mb-1.5">金額（円）<span class="text-rose-500 ml-0.5">*</span></label>
+          <div class="relative">
+            <span class="absolute left-4 top-1/2 -translate-y-1/2 text-xl font-bold text-slate-400">¥</span>
+            <input id="input-amount" type="text" inputmode="numeric" required placeholder="0" class="w-full pl-10 pr-4 py-3.5 text-2xl font-bold text-slate-900 bg-slate-50 border border-slate-200 rounded-2xl focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:bg-white transition" />
+          </div>
+          <div class="flex gap-1.5 mt-2 overflow-x-auto no-scrollbar">
+            <button type="button" data-add="100" class="quick-amt shrink-0 px-2.5 py-1 rounded-lg bg-slate-100 text-xs font-semibold text-slate-600">+100</button>
+            <button type="button" data-add="500" class="quick-amt shrink-0 px-2.5 py-1 rounded-lg bg-slate-100 text-xs font-semibold text-slate-600">+500</button>
+            <button type="button" data-add="1000" class="quick-amt shrink-0 px-2.5 py-1 rounded-lg bg-slate-100 text-xs font-semibold text-slate-600">+1,000</button>
+            <button type="button" data-add="5000" class="quick-amt shrink-0 px-2.5 py-1 rounded-lg bg-slate-100 text-xs font-semibold text-slate-600">+5,000</button>
+            <button type="button" id="clear-amt-btn" class="shrink-0 px-2.5 py-1 rounded-lg bg-rose-50 text-xs font-semibold text-rose-600 ml-auto">クリア</button>
+          </div>
+        </div>
+        <div>
+          <label class="block text-xs font-semibold text-slate-600 mb-1.5">費目（種別）</label>
+          <div id="category-chips" class="grid grid-cols-2 gap-2"></div>
+        </div>
+        <div>
+          <label class="block text-xs font-semibold text-slate-600 mb-1.5">決済手段</label>
+          <div id="payment-chips" class="flex flex-wrap gap-1.5"></div>
+        </div>
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label for="input-date" class="block text-xs font-semibold text-slate-600 mb-1.5">利用日</label>
+            <input id="input-date" type="date" required class="w-full px-3.5 py-2.5 text-sm font-medium text-slate-800 bg-slate-50 border border-slate-200 rounded-xl" />
+          </div>
+          <div>
+            <label for="input-memo" class="block text-xs font-semibold text-slate-600 mb-1.5">店舗名・メモ</label>
+            <input id="input-memo" type="text" placeholder="例：セブンイレブン、管理費" class="w-full px-3.5 py-2.5 text-sm font-medium text-slate-800 bg-slate-50 border border-slate-200 rounded-xl" />
+          </div>
+        </div>
+        <button id="submit-btn" type="submit" class="w-full py-3.5 px-4 rounded-2xl bg-slate-900 text-white text-sm font-bold shadow-md hover:bg-slate-800 active:scale-[0.98] transition">
+          <span id="submit-btn-text">スプレッドシートに記録する</span>
+        </button>
+      </form>
+    </section>
+
+    <!-- タブ2: 明細取込 -->
+    <section id="tab-import" class="hidden space-y-4">
+      <div class="bg-white rounded-3xl p-5 shadow-xs border border-slate-200/80 space-y-4">
+        <h2 class="text-sm font-bold text-slate-900">明細PDF・履歴の一括取り込み</h2>
+        <div id="import-source-chips" class="grid grid-cols-3 gap-2">
+          <button type="button" data-source="card" class="import-src-btn px-2.5 py-2.5 rounded-xl border text-xs font-bold bg-indigo-600 text-white border-indigo-600">カード明細</button>
+          <button type="button" data-source="nanaco" class="import-src-btn px-2.5 py-2.5 rounded-xl border text-xs font-semibold bg-slate-50 text-slate-700 border-slate-200">nanaco履歴</button>
+          <button type="button" data-source="amazon" class="import-src-btn px-2.5 py-2.5 rounded-xl border text-xs font-semibold bg-slate-50 text-slate-700 border-slate-200">Amazon履歴</button>
+        </div>
+        <input id="statement-file-input" type="file" accept=".pdf,.csv,.txt,application/pdf,text/csv,image/*" class="hidden" />
+        <button id="open-statement-file-btn" type="button" class="w-full py-4 px-4 rounded-2xl border-2 border-dashed border-indigo-200 bg-indigo-50/40 text-indigo-700 font-semibold text-sm">
+          <span id="statement-file-label">タップしてファイルを選択</span>
+        </button>
+        <label class="flex items-center gap-2 text-xs text-slate-600 cursor-pointer">
+          <input id="import-save-drive-chk" type="checkbox" checked class="w-4 h-4 rounded text-indigo-600" />
+          <span>元ファイルをGoogleドライブへも保存する</span>
+        </label>
+        <div id="import-loading-box" class="hidden rounded-2xl bg-indigo-50 border border-indigo-100 p-4 text-xs font-bold text-indigo-900">AIが明細を解析中...</div>
+      </div>
+      <div id="import-result-card" class="hidden bg-white rounded-3xl p-5 shadow-xs border border-slate-200/80 space-y-4">
+        <p id="import-summary-text" class="text-xs font-bold text-slate-700"></p>
+        <div id="import-items-list" class="space-y-2.5 max-h-[52vh] overflow-y-auto"></div>
+        <button id="submit-batch-btn" type="button" class="w-full py-3.5 px-4 rounded-2xl bg-indigo-600 text-white text-sm font-bold shadow-md">
+          <span id="submit-batch-btn-text">選択した明細を一括登録する</span>
+        </button>
+      </div>
+    </section>
+
+    <!-- タブ3: 予算・履歴 -->
+    <section id="tab-history" class="hidden space-y-4">
+      <div class="bg-white rounded-3xl p-5 shadow-xs border border-slate-200/80 space-y-3">
+        <div class="flex items-center justify-between">
+          <h2 class="text-sm font-bold text-slate-800">費目別の予算進捗（月8万円）</h2>
+          <span id="budget-summary-ratio" class="text-xs font-bold text-indigo-600">0% 消化</span>
+        </div>
+        <div id="category-budget-list" class="space-y-3"></div>
+      </div>
+      <div class="bg-white rounded-3xl p-5 shadow-xs border border-teal-200/80 space-y-3">
+        <div class="flex items-center justify-between">
+          <h2 class="text-sm font-bold text-slate-800">今月の固定費支払い進捗（枠外）</h2>
+          <span id="fixed-progress-ratio" class="text-xs font-bold text-teal-600">0% 支払済</span>
+        </div>
+        <div class="grid grid-cols-3 gap-2 text-center bg-slate-50 rounded-2xl p-2.5">
+          <div><p class="text-[10px] text-slate-500">固定費総額</p><p id="fixed-total-target" class="text-xs font-bold">¥75,941</p></div>
+          <div class="border-x border-slate-200"><p class="text-[10px] text-slate-500">支払済</p><p id="fixed-paid-amount" class="text-xs font-bold text-teal-600">¥0</p></div>
+          <div><p class="text-[10px] text-slate-500">未払・残り</p><p id="fixed-remaining-amount" class="text-xs font-bold">¥75,941</p></div>
+        </div>
+        <div class="w-full h-2 bg-slate-100 rounded-full overflow-hidden"><div id="fixed-progress-bar" class="h-full bg-teal-500 rounded-full" style="width: 0%"></div></div>
+      </div>
+      <div class="bg-white rounded-3xl p-5 shadow-xs border border-slate-200/80 space-y-3">
+        <div class="flex items-center justify-between">
+          <h2 class="text-sm font-bold text-slate-800">今月の支出履歴</h2>
+          <span id="history-count" class="text-xs font-semibold text-slate-500">0件</span>
+        </div>
+        <input id="history-search-input" type="text" placeholder="店舗名・メモ・金額で検索..." class="w-full px-3.5 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl" />
+        <div id="history-filter-chips" class="flex items-center gap-1.5 overflow-x-auto no-scrollbar"></div>
+        <div id="history-list" class="divide-y divide-slate-100"></div>
+      </div>
+      <div class="bg-white rounded-3xl p-5 shadow-xs border border-amber-200/80 space-y-3">
+        <div class="flex items-center justify-between">
+          <h2 class="text-sm font-bold text-slate-800">今月の借り入れ履歴</h2>
+          <span id="borrow-history-count" class="text-xs font-semibold text-amber-700">0件</span>
+        </div>
+        <div id="borrow-history-list" class="divide-y divide-slate-100"></div>
+      </div>
+    </section>
+
+    <!-- タブ4: 完済計画 -->
+    <section id="tab-plan" class="hidden space-y-4">
+      <div class="bg-gradient-to-br from-emerald-900 via-teal-900 to-slate-900 rounded-3xl p-5 text-white shadow-lg space-y-2">
+        <p class="text-xs text-emerald-200 font-medium">別口座預金 150万円 復活ゴール</p>
+        <p id="plan-goal-balance" class="text-2xl font-bold">2027年12月末 予定 ¥1,449,396</p>
+      </div>
+      <div class="bg-white rounded-3xl p-5 shadow-xs border border-slate-200/80 space-y-3">
+        <div class="flex items-start justify-between gap-2">
+          <h2 class="text-sm font-bold text-slate-900">借入残高のクイック更新</h2>
+          <span id="debt-total-badge" class="px-2.5 py-1 rounded-xl bg-slate-900 text-white text-[11px] font-bold">合計 ¥4,524,930</span>
+        </div>
+        <select id="debt-select" class="w-full px-3 py-2.5 text-xs font-bold bg-slate-50 border border-slate-200 rounded-xl"></select>
+        <div class="grid grid-cols-2 gap-2">
+          <input id="debt-new-balance" type="text" inputmode="numeric" placeholder="最新残高" class="px-3 py-2 text-sm font-bold bg-slate-50 border border-slate-200 rounded-xl" />
+          <input id="debt-delta-borrow" type="text" inputmode="numeric" placeholder="追加借入額" class="px-3 py-2 text-sm bg-slate-50 border border-slate-200 rounded-xl" />
+        </div>
+        <input id="debt-note-input" type="text" placeholder="備考メモ（任意）" class="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl" />
+        <button id="update-debt-btn" type="button" class="w-full py-2.5 px-4 rounded-xl bg-indigo-600 text-white text-xs font-bold">スプレッドシートと計画に即反映する</button>
+      </div>
+      <div class="bg-white rounded-3xl p-5 shadow-xs border border-slate-200/80">
+        <h2 class="text-sm font-bold text-slate-900 mb-3">月末手元現金の推移</h2>
+        <div id="cashflow-summary-list" class="divide-y divide-slate-100"></div>
+      </div>
+    </section>
+
+    <!-- タブ5: 情報 -->
+    <section id="tab-setup" class="hidden space-y-4">
+      <div class="bg-white rounded-3xl p-5 shadow-xs border border-slate-200/80 space-y-3">
+        <h2 class="text-base font-bold text-slate-900">PWA連携設定</h2>
+        <p class="text-xs text-slate-600 leading-relaxed">
+          GitHub Pages（全画面PWA）から Google Apps Script の <code class="px-1 bg-slate-100 rounded">doPost</code> へ通信し、スプレッドシート＆Googleドライブへ自動保存します。
+        </p>
+        <p class="text-xs font-bold text-slate-500 pt-2">Version: 2.5.1 PWA (2026/12/21)</p>
+      </div>
+    </section>
+  </main>
+
+  <nav class="fixed bottom-0 inset-x-0 z-30 bg-white/95 backdrop-blur-md border-t border-slate-200/80 pb-safe">
+    <div class="max-w-lg mx-auto grid grid-cols-5 h-16">
+      <button type="button" data-tab="input" class="nav-btn flex flex-col items-center justify-center gap-1 text-indigo-600 font-bold"><span class="text-[11px]">入力</span></button>
+      <button type="button" data-tab="import" class="nav-btn flex flex-col items-center justify-center gap-1 text-slate-400"><span class="text-[11px]">明細取込</span></button>
+      <button type="button" data-tab="history" class="nav-btn flex flex-col items-center justify-center gap-1 text-slate-400"><span class="text-[11px]">予算・履歴</span></button>
+      <button type="button" data-tab="plan" class="nav-btn flex flex-col items-center justify-center gap-1 text-slate-400"><span class="text-[11px]">完済計画</span></button>
+      <button type="button" data-tab="setup" class="nav-btn flex flex-col items-center justify-center gap-1 text-slate-400"><span class="text-[11px]">情報</span></button>
+    </div>
+  </nav>
+
+  <script>
+    // ====================================================
+    // ★ 家計簿用 GAS ウェブアプリURL（/exec で終わるURL）を貼り付け
+    // ====================================================
+    const GAS_KAKEIBO_API_URL = "https://script.google.com/macros/s/AKfycby43-aZkj3ls_daiXTq4Ujmk-SfWTxTJe5QFH6iFNp7MI4YEPQwdumNe7jU9-AwtIbAkg/exec";
+
+    async function callKakeiboApi(action, payload) {
+      if (!GAS_KAKEIBO_API_URL || !GAS_KAKEIBO_API_URL.startsWith('http')) {
+        throw new Error('GAS_KAKEIBO_API_URL が設定されていません。');
+      }
+      const res = await fetch(GAS_KAKEIBO_API_URL, {
+        method: 'POST',
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        body: JSON.stringify({ action: action, payload: payload || {} })
+      });
+      const json = await res.json();
+      if (!json || json.success === false) {
+        throw new Error((json && json.message) ? json.message : '通信エラー');
+      }
+      return json.data;
+    }
+
+    const APP_VERSION = '2.5.1 PWA';
+    const APP_UPDATED_AT = '2026/12/21';
+    const CATEGORIES = [
+      { id: '食費・日用品（メイン）', short: '食費・日用品', budget: 25000, defaultPay: 'PayPay', color: 'bg-blue-500' },
+      { id: 'コンビニ・軽食等', short: 'コンビニ・軽食', budget: 15000, defaultPay: 'nanaco', color: 'bg-emerald-500' },
+      { id: '現金・交際費・予備費', short: '現金・交際・予備', budget: 15000, defaultPay: '現金（ATM）', color: 'bg-amber-500' },
+      { id: 'ガソリン代', short: 'ガソリン代', budget: 13000, defaultPay: 'カード・プリカ等', color: 'bg-orange-500' },
+      { id: '高速代・交通費', short: '高速・交通費', budget: 7000, defaultPay: 'ETC・Suica', color: 'bg-cyan-500' },
+      { id: 'ネット通販（日用品のみ）', short: 'ネット通販', budget: 5000, defaultPay: 'クレジット（1回払）', color: 'bg-purple-500' },
+      { id: '固定費支出（枠外）', short: '固定費支出（枠外）', budget: 0, defaultPay: 'クレジット（1回払）', color: 'bg-teal-500', isExtra: true, isFixed: true },
+      { id: '臨時支出（予算外）', short: '臨時支出（枠外）', budget: 0, defaultPay: '現金（ATM）', color: 'bg-slate-500', isExtra: true }
+    ];
+    const DEFAULT_PAYMENTS = ['PayPay', 'nanaco', '現金（ATM）', 'カード・プリカ等', 'ETC・Suica', 'クレジット（1回払）'];
+    const IS_API_READY = GAS_KAKEIBO_API_URL.startsWith('http');
+
+    const state = {
+      currentYear: new Date().getFullYear(), currentMonth: new Date().getMonth() + 1,
+      payments: [...DEFAULT_PAYMENTS], selectedCategory: CATEGORIES[0].id, selectedPayment: CATEGORIES[0].defaultPay,
+      inputMethod: '手入力', receiptImage: null, records: [], fixedMonthlyBudget: 75941,
+      historySearchQuery: '', historyFilterCategory: 'all', pendingDeleteId: null, editingId: null,
+      editCategory: CATEGORIES[0].id, editPayment: DEFAULT_PAYMENTS[0], importSourceType: 'card',
+      importFile: null, importItems: [], debtBalances: [], cashFlowSummary: [], upcomingFixedCosts: []
+    };
+
+    const formatYen = n => (Number(n) < 0 ? '-¥' : '¥') + Math.abs(Math.round(Number(n) || 0)).toLocaleString('ja-JP');
+    const parseNumericInput = v => { const c = String(v || '').replace(/[^\d\-]/g, ''); return (!c || c === '-') ? NaN : Math.round(Number(c)); };
+    const formatCommaNumber = v => { const n = parseNumericInput(v); return Number.isNaN(n) ? '' : n.toLocaleString('ja-JP'); };
+    const getYearMonthKey = (y, m) => `${y}-${String(m).padStart(2, '0')}`;
+    const getTodayString = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+    const escapeHtml = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    const isBorrowRecord = r => { const m = String((r && r.memo) || ''); return m.includes('借入') || m.includes('借り入れ'); };
+
+    let toastTimer = null;
+    function showToast(message, type = 'info') {
+      const container = document.getElementById('toast-container'), box = document.getElementById('toast-box');
+      document.getElementById('toast-message').textContent = message;
+      box.className = 'flex items-center gap-3 px-4 py-3 rounded-2xl shadow-lg border text-sm font-medium ' + (type === 'success' ? 'bg-emerald-900 text-emerald-50 border-emerald-700' : (type === 'error' ? 'bg-rose-900 text-rose-50 border-rose-700' : 'bg-slate-900 text-white border-slate-700'));
+      container.classList.remove('hidden'); requestAnimationFrame(() => { container.classList.remove('toast-enter'); container.classList.add('toast-active'); });
+      clearTimeout(toastTimer); toastTimer = setTimeout(() => { container.classList.remove('toast-active'); container.classList.add('toast-enter'); setTimeout(() => container.classList.add('hidden'), 300); }, 3500);
+    }
+
+    async function fetchExpensesForCurrentMonth() {
+      const ym = getYearMonthKey(state.currentYear, state.currentMonth);
+      try {
+        const res = await callKakeiboApi('getAppData', { yearMonth: ym });
+        state.records = res.expenses || [];
+        if (Array.isArray(res.paymentMethods) && res.paymentMethods.length) state.payments = res.paymentMethods;
+        if (res.fixedMonthlyBudget) state.fixedMonthlyBudget = res.fixedMonthlyBudget;
+        if (Array.isArray(res.cashFlowSummary)) state.cashFlowSummary = res.cashFlowSummary;
+        if (Array.isArray(res.debtBalances)) state.debtBalances = res.debtBalances;
+        if (Array.isArray(res.upcomingFixedCosts)) state.upcomingFixedCosts = res.upcomingFixedCosts;
+        renderChips(); renderDebtSelector(); renderAll();
+      } catch (err) {
+        showToast(err.message || 'データ読込エラー', 'error');
+      }
+    }
+
+    function resizeImageToBase64(file, maxWidth = 1024, quality = 0.78) {
+      return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = e => {
+          const img = new Image();
+          img.onload = () => {
+            const c = document.createElement('canvas');
+            let { width, height } = img;
+            if (width > maxWidth) { height = Math.round(height * maxWidth / width); width = maxWidth; }
+            c.width = width; c.height = height; c.getContext('2d').drawImage(img, 0, 0, width, height);
+            const dataUrl = c.toDataURL('image/jpeg', quality);
+            resolve({ dataUrl, base64: dataUrl.split(',')[1], mimeType: 'image/jpeg' });
+          };
+          img.src = e.target.result;
+        };
+        reader.onerror = reject; reader.readAsDataURL(file);
+      });
+    }
+
+    async function handleReceiptFile(file) {
+      if (!file) return;
+      const area = document.getElementById('receipt-preview-area'), img = document.getElementById('receipt-preview-img'), scan = document.getElementById('scan-overlay');
+      const { dataUrl, base64, mimeType } = await resizeImageToBase64(file);
+      state.receiptImage = { base64, mimeType, dataUrl };
+      img.src = dataUrl; area.classList.remove('hidden'); scan.classList.remove('hidden');
+      try {
+        const parsed = await callKakeiboApi('analyzeReceiptImage', { base64Data: base64, mimeType });
+        if (parsed.amount) document.getElementById('input-amount').value = formatCommaNumber(parsed.amount);
+        if (parsed.date) document.getElementById('input-date').value = parsed.date;
+        if (parsed.memo) document.getElementById('input-memo').value = parsed.memo;
+        if (CATEGORIES.some(c => c.id === parsed.category)) state.selectedCategory = parsed.category;
+        if (state.payments.includes(parsed.payment)) state.selectedPayment = parsed.payment;
+        state.inputMethod = 'レシートAI'; document.getElementById('input-method-badge').textContent = 'レシートAI読取';
+        renderChips();
+        document.getElementById('receipt-status-title').textContent = '読み取り完了！';
+        document.getElementById('receipt-status-sub').textContent = `${parsed.memo || ''} / ${formatYen(parsed.amount)}`;
+      } catch (e) {
+        showToast(e.message || 'AI解析失敗', 'error');
+      } finally { scan.classList.add('hidden'); }
+    }
+
+    function renderChips() {
+      document.getElementById('category-chips').innerHTML = CATEGORIES.map(cat => `<button type="button" data-cat="${cat.id}" class="cat-chip text-left px-3 py-2.5 rounded-xl border text-xs font-semibold flex items-center gap-2 ${state.selectedCategory === cat.id ? (cat.isFixed ? 'bg-teal-600 text-white border-teal-600' : 'bg-indigo-600 text-white border-indigo-600') : 'bg-slate-50 text-slate-700 border-slate-200'}"><span class="w-2 h-2 rounded-full ${state.selectedCategory === cat.id ? 'bg-white' : cat.color}"></span><span class="truncate">${cat.short}</span></button>`).join('');
+      document.getElementById('payment-chips').innerHTML = state.payments.map(pay => `<button type="button" data-pay="${escapeHtml(pay)}" class="pay-chip px-3 py-1.5 rounded-xl border text-xs font-semibold ${state.selectedPayment === pay ? 'bg-slate-900 text-white border-slate-900' : 'bg-white text-slate-600 border-slate-200'}">${escapeHtml(pay)}</button>`).join('');
+      document.querySelectorAll('.cat-chip').forEach(b => b.addEventListener('click', () => { state.selectedCategory = b.dataset.cat; const f = CATEGORIES.find(c => c.id === state.selectedCategory); if (f) state.selectedPayment = f.defaultPay; renderChips(); }));
+      document.querySelectorAll('.pay-chip').forEach(b => b.addEventListener('click', () => { state.selectedPayment = b.dataset.pay; renderChips(); }));
+    }
+
+    function renderAll() {
+      document.getElementById('current-month-label').textContent = `${state.currentYear}年${state.currentMonth}月`;
+      const alertBox = document.getElementById('upcoming-fixed-alert');
+      if (state.upcomingFixedCosts.length) {
+        alertBox.classList.remove('hidden');
+        document.getElementById('upcoming-fixed-list').innerHTML = state.upcomingFixedCosts.map(it => `<div class="flex justify-between text-xs bg-white/80 rounded-xl px-3 py-2"><span>${it.daysLeft === 0 ? '本日' : 'あと' + it.daysLeft + '日'} ${escapeHtml(it.name)}</span><strong>${formatYen(it.amount)}</strong></div>`).join('');
+      } else alertBox.classList.add('hidden');
+
+      const totals = {}; CATEGORIES.forEach(c => totals[c.id] = 0);
+      state.records.forEach(r => totals[r.category] = (totals[r.category] || 0) + (Number(r.amount) || 0));
+      const budgetTotal = CATEGORIES.filter(c => !c.isExtra).reduce((s, c) => s + c.budget, 0);
+      const spent = CATEGORIES.filter(c => !c.isExtra).reduce((s, c) => s + (totals[c.id] || 0), 0);
+      const rem = budgetTotal - spent, pct = budgetTotal ? Math.min(100, Math.round(spent / budgetTotal * 100)) : 0;
+      document.getElementById('hero-remaining').textContent = formatYen(rem);
+      document.getElementById('hero-spent').textContent = formatYen(spent);
+      document.getElementById('hero-budget').textContent = formatYen(budgetTotal);
+      document.getElementById('hero-progress').style.width = pct + '%';
+      document.getElementById('budget-summary-ratio').textContent = pct + '% 消化';
+      document.getElementById('category-budget-list').innerHTML = CATEGORIES.filter(c => !c.isExtra).map(cat => {
+        const s = totals[cat.id] || 0, p = Math.min(100, Math.round(s / cat.budget * 100));
+        return `<div><div class="flex justify-between text-xs mb-1"><span>${cat.short}</span><strong>${formatYen(s)} / ${formatYen(cat.budget)}</strong></div><div class="w-full h-2 bg-slate-100 rounded-full overflow-hidden"><div class="h-full ${cat.color}" style="width:${p}%"></div></div></div>`;
+      }).join('');
+
+      const fixedPaid = state.records.filter(r => r.category === '固定費支出（枠外）' && !isBorrowRecord(r)).reduce((s, r) => s + (Number(r.amount) || 0), 0);
+      const fixedPct = state.fixedMonthlyBudget ? Math.min(100, Math.round(fixedPaid / state.fixedMonthlyBudget * 100)) : 0;
+      document.getElementById('fixed-total-target').textContent = formatYen(state.fixedMonthlyBudget);
+      document.getElementById('fixed-paid-amount').textContent = formatYen(fixedPaid);
+      document.getElementById('fixed-remaining-amount').textContent = formatYen(state.fixedMonthlyBudget - fixedPaid);
+      document.getElementById('fixed-progress-ratio').textContent = fixedPct + '% 支払済';
+      document.getElementById('fixed-progress-bar').style.width = fixedPct + '%';
+
+      const normalRecs = state.records.filter(r => !isBorrowRecord(r));
+      document.getElementById('history-count').textContent = normalRecs.length + '件';
+      document.getElementById('history-list').innerHTML = normalRecs.map(r => `<div class="py-3 flex justify-between items-center"><div><p class="text-sm font-bold">${escapeHtml(r.memo || r.category)}</p><p class="text-[11px] text-slate-500">${escapeHtml(r.date)}</p></div><div class="flex items-center gap-2"><strong class="text-sm">${formatYen(r.amount)}</strong><button type="button" data-del="${r.id}" class="del-btn text-xs text-rose-500">削除</button></div></div>`).join('') || '<p class="py-6 text-center text-xs text-slate-400">履歴なし</p>';
+      document.querySelectorAll('.del-btn').forEach(b => b.addEventListener('click', () => { state.pendingDeleteId = b.dataset.del; document.getElementById('confirm-modal').classList.replace('hidden', 'flex'); }));
+
+      const borrowRecs = state.records.filter(isBorrowRecord);
+      document.getElementById('borrow-history-count').textContent = borrowRecs.length + '件';
+      document.getElementById('borrow-history-list').innerHTML = borrowRecs.map(r => `<div class="py-3 flex justify-between items-center"><div><p class="text-sm font-bold">${escapeHtml(r.memo)}</p><p class="text-[11px] text-slate-500">${escapeHtml(r.date)}</p></div><strong class="text-sm text-amber-800">${formatYen(r.amount)}</strong></div>`).join('') || '<p class="py-6 text-center text-xs text-slate-400">借り入れ履歴なし</p>';
+
+      document.getElementById('cashflow-summary-list').innerHTML = (state.cashFlowSummary || []).map(row => `<div class="py-3 flex justify-between items-center"><div class="min-w-0 pr-2"><p class="text-xs font-bold">${escapeHtml(row.ym)}</p><p class="text-[11px] text-slate-500 truncate">${escapeHtml(row.event)}</p></div><strong class="text-sm shrink-0">${formatYen(row.balance)}</strong></div>`).join('');
+    }
+
+    function renderDebtSelector() {
+      const sel = document.getElementById('debt-select');
+      const total = state.debtBalances.reduce((s, d) => s + (Number(d.balance) || 0), 0);
+      document.getElementById('debt-total-badge').textContent = '合計 ' + formatYen(total);
+      sel.innerHTML = `<option value="all">すべて（合計 ${formatYen(total)}）</option>` + state.debtBalances.map(d => `<option value="${d.id}">${escapeHtml(d.name)}（現在 ${formatYen(d.balance)}）</option>`).join('');
+    }
+
+    function switchTab(tab) {
+      ['input', 'import', 'history', 'plan', 'setup'].forEach(n => document.getElementById('tab-' + n).classList.toggle('hidden', n !== tab));
+      document.querySelectorAll('.nav-btn').forEach(b => { const act = b.dataset.tab === tab; b.classList.toggle('text-indigo-600', act); b.classList.toggle('font-bold', act); b.classList.toggle('text-slate-400', !act); });
+    }
+
+    document.addEventListener('DOMContentLoaded', () => {
+      document.getElementById('app-version').textContent = `v${APP_VERSION} (${APP_UPDATED_AT})`;
+      document.getElementById('input-date').value = getTodayString();
+      if (IS_API_READY) {
+        const eb = document.getElementById('env-badge');
+        eb.textContent = 'PWA＆GAS連動中'; eb.className = 'inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-semibold bg-emerald-100 text-emerald-800';
+        fetchExpensesForCurrentMonth();
+      } else { renderChips(); renderAll(); }
+
+      document.querySelectorAll('.nav-btn').forEach(b => b.addEventListener('click', () => switchTab(b.dataset.tab)));
+      document.getElementById('prev-month-btn').addEventListener('click', () => { state.currentMonth--; if (state.currentMonth < 1) { state.currentMonth = 12; state.currentYear--; } fetchExpensesForCurrentMonth(); });
+      document.getElementById('next-month-btn').addEventListener('click', () => { state.currentMonth++; if (state.currentMonth > 12) { state.currentMonth = 1; state.currentYear++; } fetchExpensesForCurrentMonth(); });
+      document.getElementById('open-camera-btn').addEventListener('click', () => document.getElementById('receipt-file-input').click());
+      document.getElementById('open-gallery-btn').addEventListener('click', () => document.getElementById('receipt-gallery-input').click());
+      document.getElementById('receipt-file-input').addEventListener('change', e => { handleReceiptFile(e.target.files[0]); e.target.value = ''; });
+      document.getElementById('receipt-gallery-input').addEventListener('change', e => { handleReceiptFile(e.target.files[0]); e.target.value = ''; });
+      document.querySelectorAll('.quick-amt').forEach(b => b.addEventListener('click', () => { const el = document.getElementById('input-amount'); el.value = formatCommaNumber((parseNumericInput(el.value) || 0) + Number(b.dataset.add)); }));
+      document.getElementById('clear-amt-btn').addEventListener('click', () => { document.getElementById('input-amount').value = ''; document.getElementById('input-memo').value = ''; });
+
+      document.getElementById('expense-form').addEventListener('submit', async e => {
+        e.preventDefault();
+        const amount = parseNumericInput(document.getElementById('input-amount').value), date = document.getElementById('input-date').value, memo = document.getElementById('input-memo').value.trim();
+        if (!amount || amount <= 0) { showToast('1円以上の金額を入力してください', 'error'); return; }
+        const rec = { date, category: state.selectedCategory, payment: state.selectedPayment, amount, memo, method: state.inputMethod };
+        if (state.receiptImage) { rec.imageBase64 = state.receiptImage.base64; rec.imageMimeType = state.receiptImage.mimeType; }
+        await callKakeiboApi('addExpense', rec);
+        state.receiptImage = null; document.getElementById('receipt-preview-area').classList.add('hidden');
+        document.getElementById('input-amount').value = ''; document.getElementById('input-memo').value = '';
+        await fetchExpensesForCurrentMonth(); showToast(`${formatYen(amount)} を記録しました`, 'success');
+      });
+
+      document.getElementById('confirm-cancel-btn').addEventListener('click', () => { state.pendingDeleteId = null; document.getElementById('confirm-modal').classList.replace('flex', 'hidden'); });
+      document.getElementById('confirm-ok-btn').addEventListener('click', async () => {
+        if (!state.pendingDeleteId) return;
+        await callKakeiboApi('deleteExpense', { id: state.pendingDeleteId, yearMonth: getYearMonthKey(state.currentYear, state.currentMonth) });
+        state.pendingDeleteId = null; document.getElementById('confirm-modal').classList.replace('flex', 'hidden');
+        await fetchExpensesForCurrentMonth(); showToast('削除しました', 'info');
+      });
+
+      document.getElementById('update-debt-btn').addEventListener('click', async () => {
+        const id = document.getElementById('debt-select').value;
+        if (id === 'all') { showToast('個別のカード・ローンを選択してください', 'info'); return; }
+        const newBalance = parseNumericInput(document.getElementById('debt-new-balance').value) || 0;
+        const deltaBorrow = parseNumericInput(document.getElementById('debt-delta-borrow').value) || 0;
+        const note = document.getElementById('debt-note-input').value.trim();
+        const res = await callKakeiboApi('updateDebtBalanceFromApp', { id, newBalance, deltaBorrow, note });
+        if (res.debtBalances) state.debtBalances = res.debtBalances;
+        if (res.cashFlowSummary) state.cashFlowSummary = res.cashFlowSummary;
+        renderDebtSelector(); renderCashFlowPlan?.(); renderAll(); showToast('残高を反映しました', 'success');
+      });
+    });
+  </script>
+</body>
+</html>
