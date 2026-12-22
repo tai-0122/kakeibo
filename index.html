@@ -427,17 +427,17 @@
       }
       return json.data;
     }
-
-    const APP_VERSION = '2.5.5 PWA';
-    const APP_UPDATED_AT = '2026/12/21';
+    const APP_VERSION = '2.5.6 PWA';
+    const APP_UPDATED_AT = '2026/12/22';
     const GAS_SERVER_CODE = '// 右側の「Code.gs（コード.gs）」タブのコードをコピーしてApps Scriptへ貼り付けてください。';
-    const CATEGORIES = [
+    let CATEGORIES = [
       { id: '食費・日用品（メイン）', short: '食費・日用品', budget: 25000, defaultPay: 'PayPay', color: 'bg-blue-500' },
       { id: 'コンビニ・軽食等', short: 'コンビニ・軽食', budget: 15000, defaultPay: 'nanaco', color: 'bg-emerald-500' },
       { id: '現金・交際費・予備費', short: '現金・交際・予備', budget: 15000, defaultPay: '現金（ATM）', color: 'bg-amber-500' },
       { id: 'ガソリン代', short: 'ガソリン代', budget: 13000, defaultPay: 'カード・プリカ等', color: 'bg-orange-500' },
       { id: '高速代・交通費', short: '高速・交通費', budget: 7000, defaultPay: 'ETC・Suica', color: 'bg-cyan-500' },
       { id: 'ネット通販（日用品のみ）', short: 'ネット通販', budget: 5000, defaultPay: 'クレジット（1回払）', color: 'bg-purple-500' },
+      { id: '医療費', short: '医療費', budget: 5000, defaultPay: '現金（ATM）', color: 'bg-rose-500' },
       { id: '固定費支出（枠外）', short: '固定費支出（枠外）', budget: 0, defaultPay: 'クレジット（1回払）', color: 'bg-teal-500', isExtra: true, isFixed: true },
       { id: '臨時支出（予算外）', short: '臨時支出（枠外）', budget: 0, defaultPay: '現金（ATM）', color: 'bg-slate-500', isExtra: true }
     ];
@@ -493,6 +493,12 @@
       try {
         const res = await callKakeiboApi('getAppData', { yearMonth: ym });
         state.records = res.expenses || [];
+        if (Array.isArray(res.categories) && res.categories.length) {
+          CATEGORIES = res.categories;
+          if (!CATEGORIES.some(c => c.id === state.selectedCategory)) {
+            state.selectedCategory = CATEGORIES[0].id;
+          }
+        }
         if (Array.isArray(res.paymentMethods) && res.paymentMethods.length) state.payments = res.paymentMethods;
         if (res.fixedMonthlyBudget) state.fixedMonthlyBudget = res.fixedMonthlyBudget;
         if (Array.isArray(res.cashFlowSummary)) state.cashFlowSummary = res.cashFlowSummary;
@@ -821,47 +827,27 @@
         const date = document.getElementById('input-date').value;
         const memo = document.getElementById('input-memo').value.trim();
         if (!amount || amount <= 0) { showToast('1円以上の金額を入力してください', 'error'); return; }
-        const rec = { date, category: state.selectedCategory, payment: state.selectedPayment, amount, memo, method: state.inputMethod };
-        if (state.receiptImage) { rec.imageBase64 = state.receiptImage.base64; rec.imageMimeType = state.receiptImage.mimeType; }
-        await callKakeiboApi('addExpense', rec);
-        state.receiptImage = null;
-        document.getElementById('receipt-preview-area').classList.add('hidden');
-        document.getElementById('input-amount').value = '';
-        document.getElementById('input-memo').value = '';
-        await fetchExpensesForCurrentMonth();
-        showToast(`${formatYen(amount)} を記録しました`, 'success');
-      });
-
-      document.getElementById('confirm-cancel-btn').addEventListener('click', () => { state.pendingDeleteId = null; document.getElementById('confirm-modal').classList.replace('flex', 'hidden'); });
-      document.getElementById('confirm-ok-btn').addEventListener('click', async () => {
-        if (!state.pendingDeleteId) return;
-        await callKakeiboApi('deleteExpense', { id: state.pendingDeleteId, yearMonth: getYearMonthKey(state.currentYear, state.currentMonth) });
-        state.pendingDeleteId = null;
-        document.getElementById('confirm-modal').classList.replace('flex', 'hidden');
-        await fetchExpensesForCurrentMonth();
-        showToast('削除しました', 'info');
-      });
-
-      document.getElementById('edit-close-btn').addEventListener('click', closeEditModal);
-      document.getElementById('edit-cancel-btn').addEventListener('click', closeEditModal);
-      document.getElementById('edit-form').addEventListener('submit', async e => {
-        e.preventDefault();
-        if (!state.editingId) return;
-        const amount = parseNumericInput(document.getElementById('edit-amount').value);
-        const date = document.getElementById('edit-date').value;
-        const memo = document.getElementById('edit-memo').value.trim();
-        if (!amount || amount <= 0) { showToast('1円以上の金額を入力してください', 'error'); return; }
-        const saveBtn = document.getElementById('edit-save-btn');
-        saveBtn.disabled = true;
+        const btn = document.getElementById('submit-btn');
+        const btnText = document.getElementById('submit-btn-text');
+        btn.disabled = true;
+        btn.classList.add('opacity-60');
+        btnText.textContent = '記録中...';
         try {
-          await callKakeiboApi('updateExpense', { id: state.editingId, date, category: state.editCategory, payment: state.editPayment, amount, memo });
-          closeEditModal();
+          const rec = { date, category: state.selectedCategory, payment: state.selectedPayment, amount, memo, method: state.inputMethod };
+          if (state.receiptImage) { rec.imageBase64 = state.receiptImage.base64; rec.imageMimeType = state.receiptImage.mimeType; }
+          await callKakeiboApi('addExpense', rec);
+          state.receiptImage = null;
+          document.getElementById('receipt-preview-area').classList.add('hidden');
+          document.getElementById('input-amount').value = '';
+          document.getElementById('input-memo').value = '';
           await fetchExpensesForCurrentMonth();
-          showToast('支出内容を修正しました', 'success');
+          showToast(`${formatYen(amount)} を記録しました`, 'success');
         } catch (err) {
-          showToast(err.message || '修正に失敗しました', 'error');
+          showToast(err.message || '記録に失敗しました', 'error');
         } finally {
-          saveBtn.disabled = false;
+          btn.disabled = false;
+          btn.classList.remove('opacity-60');
+          btnText.textContent = 'スプレッドシートに記録する';
         }
       });
 
