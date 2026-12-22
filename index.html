@@ -2,13 +2,15 @@
  * ============================================================================
  * 日々支出かんたん家計簿（月8万円予算連動）GitHub Pages 完全全画面PWA版
  * ============================================================================
- * バージョン: 2.5.5 PWA
- * 更新日時:   2026/12/21
- * 内容:       google.script.run を fetch(GAS_KAKEIBO_API_URL) に置き換え、
- *             青いGAS帯なし＆iPhone/Androidホーム画面アイコン対応、
- *             履歴行の編集・削除ボタンを鉛筆・ゴミ箱アイコンに復元、
- *             明細一括取り込み（PDF/CSV/画像AI解析＆一括登録）のJS処理を復元、
- *             情報（GAS導入）タブのCode.gs表示エリア＆コピーボタンを復元
+ * バージョン: 2.5.8 PWA
+ * 更新日時:   2026/12/22
+ * 内容:       ・ヘッダーバッジを「GAS連携」に短縮＆年月表示の折り返し防止
+ *             ・「まもなく引き落とし（3日以内）」を明細取込タブ下部へ移動
+ *             ・記録ボタンの即時フィードバック（「記録中...」・連打防止）
+ *             ・費目マスタ連動（医療費対応）
+ *             ・履歴行の編集（鉛筆）・削除（ゴミ箱）アイコン＆編集モーダル
+ *             ・明細一括取り込み（PDF/CSV/画像AI解析＆一括登録）
+ *             ・情報（GAS導入）タブのCode.gs表示エリア＆コピーボタン
  * ============================================================================
 -->
 <!DOCTYPE html>
@@ -132,28 +134,28 @@
 
   <!-- ヘッダー -->
   <header class="sticky top-0 z-30 bg-white/95 backdrop-blur-md border-b border-slate-200/80 safe-top">
-    <div class="max-w-lg mx-auto px-4 py-3 flex items-center justify-between">
-      <div class="flex items-center gap-2.5">
-        <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-indigo-600 to-blue-500 text-white flex items-center justify-center shadow-sm">
+    <div class="max-w-lg mx-auto px-4 py-3 flex items-center justify-between gap-2">
+      <div class="flex items-center gap-2.5 min-w-0">
+        <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-indigo-600 to-blue-500 text-white flex items-center justify-center shadow-sm shrink-0">
           <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
             <path stroke-linecap="round" stroke-linejoin="round" d="M9 7h6m0 10v-3m-3 3h.01M9 17h.01M9 14h.01M12 14h.01M15 11h.01M12 11h.01M9 11h.01M7 21h10a2 2 0 002-2V5a2 2 0 00-2-2H7a2 2 0 00-2 2v14a2 2 0 002 2z"/>
           </svg>
         </div>
-        <div>
-          <h1 class="text-base font-bold text-slate-900 leading-tight">変動費家計簿</h1>
+        <div class="min-w-0">
+          <h1 class="text-base font-bold text-slate-900 leading-tight whitespace-nowrap">変動費家計簿</h1>
           <div class="flex items-center gap-1.5 mt-0.5">
-            <span id="env-badge" class="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-semibold bg-amber-100 text-amber-800">プレビューモード</span>
-            <span id="app-version" class="text-[10px] font-semibold text-slate-500 tracking-wide"></span>
+            <span id="env-badge" class="inline-flex items-center whitespace-nowrap shrink-0 px-1.5 py-0.5 rounded text-[10px] font-semibold bg-amber-100 text-amber-800">プレビュー</span>
+            <span id="app-version" class="text-[10px] font-semibold text-slate-500 tracking-wide whitespace-nowrap"></span>
           </div>
         </div>
       </div>
 
-      <div class="flex items-center bg-slate-100 rounded-xl p-1">
-        <button id="prev-month-btn" type="button" class="p-1.5 text-slate-600 hover:text-slate-900 rounded-lg active:bg-white transition" aria-label="前月">
+      <div class="flex items-center bg-slate-100 rounded-xl p-1 shrink-0">
+        <button id="prev-month-btn" type="button" class="p-1.5 text-slate-600 hover:text-slate-900 rounded-lg active:bg-white transition shrink-0" aria-label="前月">
           <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M15 19l-7-7 7-7"/></svg>
         </button>
-        <span id="current-month-label" class="px-2 text-xs font-bold text-slate-800 min-w-[78px] text-center">2026年12月</span>
-        <button id="next-month-btn" type="button" class="p-1.5 text-slate-600 hover:text-slate-900 rounded-lg active:bg-white transition" aria-label="翌月">
+        <span id="current-month-label" class="px-1.5 text-xs font-bold text-slate-800 whitespace-nowrap text-center shrink-0">2026年12月</span>
+        <button id="next-month-btn" type="button" class="p-1.5 text-slate-600 hover:text-slate-900 rounded-lg active:bg-white transition shrink-0" aria-label="翌月">
           <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7"/></svg>
         </button>
       </div>
@@ -163,13 +165,6 @@
   <main class="max-w-lg mx-auto px-4 pt-4 space-y-4">
     <!-- タブ1: 入力 -->
     <section id="tab-input" class="space-y-4">
-      <div id="upcoming-fixed-alert" class="hidden bg-amber-50 border border-amber-300 rounded-2xl p-4 shadow-xs space-y-2">
-        <div class="flex items-center gap-2 text-amber-800">
-          <span class="text-xs font-bold">⚠️ まもなく引き落とし（3日以内）</span>
-        </div>
-        <div id="upcoming-fixed-list" class="space-y-1.5"></div>
-      </div>
-
       <div class="bg-gradient-to-br from-slate-900 via-slate-800 to-indigo-950 rounded-3xl p-5 text-white shadow-lg">
         <div class="flex items-start justify-between">
           <div>
@@ -255,7 +250,7 @@
             <input id="input-memo" type="text" placeholder="例：セブンイレブン、管理費" class="w-full px-3.5 py-2.5 text-sm font-medium text-slate-800 bg-slate-50 border border-slate-200 rounded-xl" />
           </div>
         </div>
-        <button id="submit-btn" type="submit" class="w-full py-3.5 px-4 rounded-2xl bg-slate-900 text-white text-sm font-bold shadow-md hover:bg-slate-800 active:scale-[0.98] transition">
+        <button id="submit-btn" type="submit" class="w-full py-3.5 px-4 rounded-2xl bg-slate-900 text-white text-sm font-bold shadow-md hover:bg-slate-800 active:scale-[0.98] transition disabled:opacity-50">
           <span id="submit-btn-text">スプレッドシートに記録する</span>
         </button>
       </form>
@@ -286,6 +281,14 @@
         <button id="submit-batch-btn" type="button" class="w-full py-3.5 px-4 rounded-2xl bg-indigo-600 text-white text-sm font-bold shadow-md">
           <span id="submit-batch-btn-text">選択した明細を一括登録する</span>
         </button>
+      </div>
+
+      <!-- 3日以内 固定費引き落としアラート（明細取込タブ下部へ移動） -->
+      <div id="upcoming-fixed-alert" class="hidden bg-amber-50 border border-amber-300 rounded-2xl p-4 shadow-xs space-y-2">
+        <div class="flex items-center gap-2 text-amber-800">
+          <span class="text-xs font-bold">⚠️ まもなく引き落とし（3日以内）</span>
+        </div>
+        <div id="upcoming-fixed-list" class="space-y-1.5"></div>
       </div>
     </section>
 
@@ -363,9 +366,9 @@
           </p>
         </div>
         <div class="p-3.5 rounded-2xl bg-indigo-50/70 border border-indigo-100 space-y-1.5">
-          <p class="text-xs font-bold text-indigo-900">💡 決済手段のマスター管理について</p>
+          <p class="text-xs font-bold text-indigo-900">💡 費目・決済手段のマスター管理について</p>
           <p class="text-[11px] text-indigo-800/90 leading-relaxed">
-            スプレッドシートの<strong>「決済手段マスタ」</strong>シートに新しい決済手段を追加したり、表示順・有効チェックを変更したりすると、Webアプリの選択肢やAI自動判定にも自動で反映されます。
+            スプレッドシートの<strong>「費目マスタ」「決済手段マスタ」</strong>シートに行を追加したり、予算・表示順・有効チェックを変更したりすると、Webアプリの選択肢にも自動で反映されます。
           </p>
         </div>
         <ol class="space-y-2.5 text-xs text-slate-700 leading-relaxed">
@@ -391,7 +394,7 @@
           </div>
           <pre id="gas-code-display" class="p-3.5 rounded-2xl bg-slate-900 text-slate-100 text-[11px] font-mono overflow-x-auto max-h-80 leading-relaxed select-all"></pre>
         </div>
-        <p class="text-xs font-bold text-slate-500 pt-1">Version: 2.5.5 PWA (2026/12/21)</p>
+        <p class="text-xs font-bold text-slate-500 pt-1">Version: 2.5.8 PWA (2026/12/22) / GAS: v2.6.1</p>
       </div>
     </section>
   </main>
@@ -427,9 +430,24 @@
       }
       return json.data;
     }
-    const APP_VERSION = '2.5.6 PWA';
+
+    const APP_VERSION = '2.5.8 PWA';
     const APP_UPDATED_AT = '2026/12/22';
-    const GAS_SERVER_CODE = '// 右側の「Code.gs（コード.gs）」タブのコードをコピーしてApps Scriptへ貼り付けてください。';
+    const GAS_SERVER_CODE = [
+      '/**',
+      ' * 日々支出かんたん家計簿（コード.gs）最新: v2.6.1 (2026/12/22)',
+      ' * ・PWA通信用 doPost(e) 対応',
+      ' * ・「費目マスタ」「決済手段マスタ」自動作成＆連動',
+      ' * ・3日以内固定費アラート抽出 getUpcomingFixedCosts()',
+      ' * ※完全版コードは右側のエディタ「Code.gs」タブからコピーしてください。',
+      ' */',
+      'function doPost(e) {',
+      '  // getAppData / addExpense / updateExpense / deleteExpense /',
+      '  // analyzeReceiptImage / analyzeStatementFile / addExpensesBatch /',
+      '  // updateDebtBalanceFromApp をすべてサポート',
+      '}'
+    ].join('\n');
+
     let CATEGORIES = [
       { id: '食費・日用品（メイン）', short: '食費・日用品', budget: 25000, defaultPay: 'PayPay', color: 'bg-blue-500' },
       { id: 'コンビニ・軽食等', short: 'コンビニ・軽食', budget: 15000, defaultPay: 'nanaco', color: 'bg-emerald-500' },
@@ -803,8 +821,8 @@
 
       if (IS_API_READY) {
         const eb = document.getElementById('env-badge');
-        eb.textContent = 'PWA＆GAS連動中';
-        eb.className = 'inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-semibold bg-emerald-100 text-emerald-800';
+        eb.textContent = 'GAS連携';
+        eb.className = 'inline-flex items-center whitespace-nowrap shrink-0 px-1.5 py-0.5 rounded text-[10px] font-semibold bg-emerald-100 text-emerald-800';
         fetchExpensesForCurrentMonth();
       } else {
         renderChips();
@@ -848,6 +866,39 @@
           btn.disabled = false;
           btn.classList.remove('opacity-60');
           btnText.textContent = 'スプレッドシートに記録する';
+        }
+      });
+
+      document.getElementById('confirm-cancel-btn').addEventListener('click', () => { state.pendingDeleteId = null; document.getElementById('confirm-modal').classList.replace('flex', 'hidden'); });
+      document.getElementById('confirm-ok-btn').addEventListener('click', async () => {
+        if (!state.pendingDeleteId) return;
+        await callKakeiboApi('deleteExpense', { id: state.pendingDeleteId, yearMonth: getYearMonthKey(state.currentYear, state.currentMonth) });
+        state.pendingDeleteId = null;
+        document.getElementById('confirm-modal').classList.replace('flex', 'hidden');
+        await fetchExpensesForCurrentMonth();
+        showToast('削除しました', 'info');
+      });
+
+      document.getElementById('edit-close-btn').addEventListener('click', closeEditModal);
+      document.getElementById('edit-cancel-btn').addEventListener('click', closeEditModal);
+      document.getElementById('edit-form').addEventListener('submit', async e => {
+        e.preventDefault();
+        if (!state.editingId) return;
+        const amount = parseNumericInput(document.getElementById('edit-amount').value);
+        const date = document.getElementById('edit-date').value;
+        const memo = document.getElementById('edit-memo').value.trim();
+        if (!amount || amount <= 0) { showToast('1円以上の金額を入力してください', 'error'); return; }
+        const saveBtn = document.getElementById('edit-save-btn');
+        saveBtn.disabled = true;
+        try {
+          await callKakeiboApi('updateExpense', { id: state.editingId, date, category: state.editCategory, payment: state.editPayment, amount, memo });
+          closeEditModal();
+          await fetchExpensesForCurrentMonth();
+          showToast('支出内容を修正しました', 'success');
+        } catch (err) {
+          showToast(err.message || '更新に失敗しました', 'error');
+        } finally {
+          saveBtn.disabled = false;
         }
       });
 
